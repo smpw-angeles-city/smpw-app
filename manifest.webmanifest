@@ -1,0 +1,12 @@
+{
+  "name": "SMPW Angeles City Scheduler",
+  "short_name": "SMPW",
+  "start_url": "./#/dashboard",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#0b4fa3",
+  "icons": [
+    { "src": "assets/logo.jpeg", "sizes": "1254x1254", "type": "image/jpeg", "purpose": "any" }
+  ]
+}

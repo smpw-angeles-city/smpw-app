@@ -1,0 +1,134 @@
+import { html, openModal, toast, confirmDialog, fmtDate, slotLabel, isValidSlot, todayISO, DAY_SHORT, WEEK_ORDER } from '../utils.js';
+import { store } from '../store.js';
+import { refresh } from '../router.js';
+
+function editLocation(loc, me) {
+  const isNew = !loc;
+  const l = loc || { name: '', days: [1, 2, 3, 4, 5, 6], slots: ['07:00-09:00', '09:00-11:00', '14:00-16:00', '16:00-18:00'], capacity: 3, minPerShift: 2, keyPersons: [], congregations: [], active: true };
+  const modal = openModal(isNew ? 'Add location' : `Edit ${l.name}`, html`
+    <form class="form" id="loc-form" novalidate>
+      <label>Location name *<input name="name" required value="${l.name}"></label>
+      <label>Address / meeting point<input name="address" value="${l.address || ''}"></label>
+      <label>Notes shown on the schedule<input name="notes" value="${l.notes || ''}" placeholder="e.g. Cart is stored at …"></label>
+      <div class="field">
+        <span class="field-label">Days with shifts</span>
+        <div class="check-row">
+          ${WEEK_ORDER.map((d) => html`<label class="inline"><input type="checkbox" name="days" value="${d}" ${l.days.includes(d) ? 'checked' : ''}> ${DAY_SHORT[d]}</label>`)}
+        </div>
+      </div>
+      <label>Time slots (one per line, 24-hour HH:MM-HH:MM)
+        <textarea name="slots" rows="5">${l.slots.join('\n')}</textarea></label>
+      <div class="grid-2">
+        <label>Publishers per shift (maximum)<input name="capacity" type="number" min="1" max="10" value="${l.capacity}"></label>
+        <label>Minimum to staff a cart<input name="minPerShift" type="number" min="1" max="10" value="${l.minPerShift}"></label>
+      </div>
+      <label>Key persons (one per line)<textarea name="keyPersons" rows="2">${l.keyPersons.join('\n')}</textarea></label>
+      <label class="inline"><input type="checkbox" name="openToAll" ${l.openToAll ? 'checked' : ''}> Open to all congregations</label>
+      <label>Assigned congregations (one per line)<textarea name="congregations" rows="6">${l.congregations.join('\n')}</textarea></label>
+      ${me.role === 'admin' ? html`<label class="inline"><input type="checkbox" name="active" ${l.active !== false ? 'checked' : ''}> Location is active</label>` : ''}
+      <p class="form-error" role="alert" hidden></p>
+    </form>
+    <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-save>Save</button></div>`, { wide: true });
+
+  modal.el.querySelector('[data-save]').addEventListener('click', () => {
+    const form = modal.el.querySelector('#loc-form');
+    const fd = new FormData(form);
+    const lines = (k) => String(fd.get(k) || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const slots = lines('slots').map((s) => s.replace(/\s/g, '').replace(/[–—]/g, '-')).sort();
+    const data = {
+      id: l.id,
+      name: String(fd.get('name')).trim(),
+      address: String(fd.get('address')).trim(),
+      notes: String(fd.get('notes')).trim(),
+      days: fd.getAll('days').map(Number),
+      slots,
+      capacity: Number(fd.get('capacity')) || 1,
+      minPerShift: Number(fd.get('minPerShift')) || 1,
+      keyPersons: lines('keyPersons'),
+      congregations: lines('congregations'),
+      openToAll: !!fd.get('openToAll'),
+      active: me.role === 'admin' ? !!fd.get('active') : l.active !== false,
+    };
+    const errors = [];
+    if (!data.name) errors.push('Enter a name.');
+    const bad = slots.filter((s) => !isValidSlot(s));
+    if (bad.length) errors.push(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
+    if (!slots.length) errors.push('Add at least one time slot.');
+    if (data.minPerShift > data.capacity) errors.push('Minimum cannot be more than the maximum.');
+    const box = form.querySelector('.form-error');
+    box.hidden = !errors.length;
+    box.textContent = errors.join(' ');
+    if (errors.length) return;
+    store.saveLocation(data);
+    modal.close();
+    toast('Location saved.', 'success');
+    refresh();
+  });
+}
+
+export function locationsView(root) {
+  const me = store.current();
+  const locs = store.locations({ includeInactive: true })
+    .filter((l) => me.role === 'admin' || me.locationIds?.includes(l.id));
+  const t = todayISO();
+
+  root.innerHTML = String(html`
+    <div class="page-head">
+      <h1 class="page-title">Locations</h1>
+      ${me.role === 'admin' ? html`<button class="btn btn-primary" id="add">+ Add location</button>` : ''}
+    </div>
+    <div class="loc-grid">
+      ${locs.map((l) => html`
+      <section class="card loc-detail${l.active === false ? ' inactive' : ''}">
+        <div class="card-head">
+          <h2>${l.name}${l.active === false ? html` <span class="tag">inactive</span>` : ''}</h2>
+          <button class="btn btn-sm" data-edit="${l.id}">Edit</button>
+        </div>
+        ${l.address ? html`<p class="muted small">${l.address}</p>` : ''}
+        <dl class="facts">
+          <dt>Key person${l.keyPersons.length > 1 ? 's' : ''}</dt><dd>${l.keyPersons.join(', ') || '—'}</dd>
+          <dt>Days</dt><dd>${WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
+          <dt>Time slots</dt><dd>${l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
+          <dt>Per shift</dt><dd>${l.minPerShift}–${l.capacity} publishers</dd>
+          <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.join(', ')}`}</dd>
+        </dl>
+        <h3 class="section-title">Closed dates</h3>
+        <ul class="simple-list compact">
+          ${(l.closures || []).filter((c) => c.date >= t).map((c) => html`<li>
+            <span class="grow"><strong>${fmtDate(c.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</strong> <small>${c.reason}</small></span>
+            <button class="btn btn-sm btn-ghost-danger" data-unclose="${l.id}|${c.date}">Remove</button></li>`)}
+        </ul>
+        <form class="closure-form" data-loc="${l.id}">
+          <input type="date" name="date" min="${t}" required aria-label="Closed date">
+          <input name="reason" placeholder="Reason (e.g. Circuit assembly)" required aria-label="Reason">
+          <button class="btn btn-sm">Add</button>
+        </form>
+      </section>`)}
+    </div>`);
+
+  root.querySelector('#add')?.addEventListener('click', () => editLocation(null, me));
+  root.addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]');
+    if (ed) editLocation(store.location(ed.dataset.edit), me);
+    const un = e.target.closest('[data-unclose]');
+    if (un) {
+      const [id, date] = un.dataset.unclose.split('|');
+      store.removeClosure(id, date);
+      refresh();
+    }
+  });
+  root.querySelectorAll('.closure-form').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(f);
+    const date = String(fd.get('date'));
+    const reason = String(fd.get('reason')).trim();
+    if (!date || !reason) return toast('Choose a date and give a reason.', 'error');
+    const locId = f.dataset.loc;
+    const affected = store.bookingsOn(locId, date);
+    if (affected.length && !await confirmDialog(`${affected.length} booking(s) exist on that day. They will be cancelled and the volunteers notified.`, { okLabel: 'Close day', danger: true })) return;
+    for (const b of affected) store.cancel(b.id, me.id, `Location closed – ${reason}`);
+    store.addClosure(locId, date, reason);
+    toast('Closed date added.', 'success');
+    refresh();
+  }));
+}

@@ -1,0 +1,205 @@
+import {
+  html, toISO, addDays, startOfWeek, fmtDate, slotLabel, slotStart, slotHours, todayISO, fromISO,
+} from '../utils.js';
+import { store } from '../store.js';
+import { refresh, navigate } from '../router.js';
+import { openShift, availableFor } from './shift.js';
+
+const kpi = (label, value, sub = '', tone = '') => html`
+  <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
+
+function shiftRow(b, { showLoc = true } = {}) {
+  const loc = store.location(b.locationId);
+  return html`
+    <li class="shift-row" data-open="${b.locationId}|${b.date}|${b.slot}">
+      <div class="date-badge"><span>${fmtDate(b.date, { month: 'short' })}</span><strong>${fromISO(b.date).getDate()}</strong></div>
+      <div class="grow">
+        <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>
+        ${showLoc ? html`<small>${loc?.name}</small>` : ''}
+      </div>
+      <span class="chev">›</span>
+    </li>`;
+}
+
+function volunteerDashboard(me) {
+  const now = new Date();
+  const upcoming = store.bookingsForUser(me.id).filter((b) => slotStart(b.date, b.slot) > now);
+  const monthStart = todayISO().slice(0, 8) + '01';
+  const monthDone = store.bookingsForUser(me.id).filter((b) => b.date >= monthStart && slotStart(b.date, b.slot) <= now);
+  const hours = monthDone.reduce((s, b) => s + slotHours(b.slot), 0);
+
+  // Open shifts in the next 14 days where the volunteer is available and has no clash.
+  const open = [];
+  const max = store.settings.maxShiftsPerWeek;
+  const weekFull = (date) => {
+    if (!max) return false;
+    const ws = toISO(startOfWeek(fromISO(date)));
+    const we = toISO(addDays(startOfWeek(fromISO(date)), 6));
+    return store.bookingsForUser(me.id).filter((b) => b.date >= ws && b.date <= we).length >= max;
+  };
+  if (me.status === 'approved') {
+    const from = todayISO();
+    const to = toISO(addDays(new Date(), 14));
+    for (const loc of store.locationsFor(me)) {
+      for (const s of store.shiftsBetween(loc, from, to)) {
+        if (slotStart(s.date, s.slot) <= now) continue;
+        const team = store.shiftTeam(loc.id, s.date, s.slot);
+        if (team.length >= loc.capacity || team.some((b) => b.userId === me.id)) continue;
+        if (upcoming.some((b) => b.date === s.date && b.slot === s.slot)) continue;
+        if (weekFull(s.date)) continue;
+        open.push({ ...s, need: loc.minPerShift - team.length, avail: availableFor(me, s.date, s.slot), loc });
+      }
+    }
+    open.sort((a, b) => (b.avail - a.avail) || (b.need - a.need) || (a.date + a.slot).localeCompare(b.date + b.slot));
+  }
+
+  const statusCard = me.status === 'pending' ? html`
+    <div class="card status-card">
+      <h2>Your sign-up is awaiting approval</h2>
+      <p>A key person for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
+      You will get a notification as soon as you can book shifts.</p>
+      <p class="muted small">Meanwhile you can look at the schedule and update your availability in <a href="#/profile">My Profile</a>.</p>
+    </div>` : me.status !== 'approved' ? html`
+    <div class="card status-card"><h2>Your account is ${me.status}</h2><p>Please speak with your key person.</p></div>` : '';
+
+  return html`
+    ${statusCard}
+    <div class="kpis">
+      ${kpi('Upcoming shifts', upcoming.length)}
+      ${kpi('Shifts this month', monthDone.length)}
+      ${kpi('Hours this month', hours)}
+    </div>
+    <div class="grid-2 align-start">
+      <section class="card">
+        <div class="card-head"><h2>My next shifts</h2><a href="#/my-shifts">All</a></div>
+        ${upcoming.length ? html`<ul class="shift-list">${upcoming.slice(0, 5).map((b) => shiftRow(b))}</ul>`
+          : html`<p class="muted">You have no upcoming shifts.</p>`}
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Shifts that need you</h2><a href="#/schedule">Schedule</a></div>
+        ${me.status !== 'approved' ? html`<p class="muted">Available once your account is approved.</p>` : open.length ? html`
+          <ul class="shift-list">
+            ${open.slice(0, 6).map((s) => html`
+              <li class="shift-row" data-open="${s.loc.id}|${s.date}|${s.slot}">
+                <div class="date-badge"><span>${fmtDate(s.date, { month: 'short' })}</span><strong>${fromISO(s.date).getDate()}</strong></div>
+                <div class="grow"><strong>${fmtDate(s.date, { weekday: 'long' })} · ${slotLabel(s.slot)}</strong>
+                  <small>${s.loc.name}${s.avail ? ' · matches your availability' : ''}</small></div>
+                ${s.need > 0 ? html`<span class="pill pill-low">needs ${s.need}</span>` : ''}
+              </li>`)}
+          </ul>` : html`<p class="muted">All shifts in the next two weeks are full. Thank you!</p>`}
+      </section>
+    </div>`;
+}
+
+function managerDashboard(me) {
+  const now = new Date();
+  const locs = me.role === 'admin' ? store.locations() : store.locations().filter((l) => me.locationIds?.includes(l.id));
+  const ws = toISO(startOfWeek(now));
+  const we = toISO(addDays(startOfWeek(now), 6));
+  const t = todayISO();
+  const next7 = toISO(addDays(now, 7));
+
+  let shifts = 0; let staffed = 0;
+  const understaffed = [];
+  const today = [];
+  for (const loc of locs) {
+    for (const s of store.shiftsBetween(loc, ws, we)) {
+      shifts++;
+      if (store.shiftTeam(loc.id, s.date, s.slot).length >= loc.minPerShift) staffed++;
+    }
+    for (const s of store.shiftsBetween(loc, t, next7)) {
+      if (slotStart(s.date, s.slot) <= now) continue;
+      const n = store.shiftTeam(loc.id, s.date, s.slot).length;
+      if (n < loc.minPerShift) understaffed.push({ ...s, loc, n });
+    }
+    for (const slot of loc.slots) {
+      const team = store.shiftTeam(loc.id, t, slot);
+      if (team.length) today.push({ loc, slot, team });
+    }
+  }
+  const visible = store.volunteers().filter((u) => u.role === 'volunteer' && store.canSeeVolunteer(me, u));
+  const pending = visible.filter((u) => u.status === 'pending');
+  const active = visible.filter((u) => u.status === 'approved');
+  const coverage = shifts ? Math.round((staffed / shifts) * 100) : 0;
+
+  return html`
+    <div class="kpis">
+      ${kpi('Coverage this week', `${coverage}%`, `${staffed} of ${shifts} shifts staffed`, coverage >= 80 ? 'good' : coverage >= 50 ? 'warn' : 'bad')}
+      ${kpi('Need volunteers', understaffed.length, 'next 7 days', understaffed.length ? 'warn' : 'good')}
+      ${kpi('Pending sign-ups', pending.length, '', pending.length ? 'warn' : '')}
+      ${kpi('Active volunteers', active.length)}
+    </div>
+
+    ${pending.length ? html`
+    <section class="card">
+      <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
+      <ul class="simple-list">
+        ${pending.map((u) => html`<li>
+          <span class="grow"><strong>${u.name}</strong> <small>${u.congregation} · S-73: ${({ approved: 'approved', submitted: 'submitted to elders', 'not-yet': 'not submitted' })[u.s73Status] || 'unknown'}</small></span>
+          <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
+        </li>`)}
+      </ul>
+    </section>` : ''}
+
+    <div class="grid-2 align-start">
+      <section class="card">
+        <div class="card-head"><h2>Today · ${fmtDate(t, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div>
+        ${today.length ? html`<ul class="simple-list">
+          ${today.map(({ loc, slot, team }) => html`<li data-open="${loc.id}|${t}|${slot}" class="clickable">
+            <span class="grow"><strong>${slotLabel(slot)}</strong> <small>${loc.name}</small>
+              <small>${team.map((b) => store.user(b.userId)?.name).join(', ')}</small></span>
+            <span class="pill ${team.length >= loc.minPerShift ? 'pill-ok' : 'pill-low'}">${team.length}/${loc.capacity}</span>
+          </li>`)}
+        </ul>` : html`<p class="muted">No shifts booked today.</p>`}
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Shifts that need volunteers</h2><span class="muted small">next 7 days</span></div>
+        ${understaffed.length ? html`<ul class="simple-list">
+          ${understaffed.slice(0, 12).map((s) => html`<li data-open="${s.loc.id}|${s.date}|${s.slot}" class="clickable">
+            <span class="grow"><strong>${fmtDate(s.date)} · ${slotLabel(s.slot)}</strong><small>${s.loc.name}</small></span>
+            <span class="pill ${s.n ? 'pill-low' : 'pill-empty'}">${s.n}/${s.loc.capacity}</span>
+          </li>`)}
+        </ul>
+        ${understaffed.length > 12 ? html`<p class="muted small">and ${understaffed.length - 12} more…</p>` : ''}` : html`<p class="muted">Every shift in the next 7 days has at least the minimum team. </p>`}
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head"><h2>Locations</h2><a href="#/locations">Manage</a></div>
+      <div class="loc-cards">
+        ${locs.map((loc) => {
+          const list = store.shiftsBetween(loc, ws, we);
+          const ok = list.filter((s) => store.shiftTeam(loc.id, s.date, s.slot).length >= loc.minPerShift).length;
+          const pct = list.length ? Math.round((ok / list.length) * 100) : 0;
+          return html`<a class="loc-card" href="#/schedule?loc=${loc.id}">
+            <strong>${loc.name}</strong>
+            <small>${loc.keyPersons.join(' & ')}</small>
+            <div class="bar"><span style="width:${pct}%"></span></div>
+            <small>${pct}% staffed this week</small>
+          </a>`;
+        })}
+      </div>
+    </section>`;
+}
+
+export function dashboardView(root) {
+  const me = store.current();
+  const hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
+  root.innerHTML = String(html`
+    <h1 class="page-title">${hello}, ${me.firstName || me.name}</h1>
+    ${store.isManager(me) ? managerDashboard(me) : volunteerDashboard(me)}`);
+
+  root.addEventListener('click', (e) => {
+    const open = e.target.closest('[data-open]');
+    if (open) {
+      const [loc, date, slot] = open.dataset.open.split('|');
+      openShift(loc, date, slot, refresh);
+      return;
+    }
+    const ap = e.target.closest('[data-approve]');
+    if (ap) {
+      store.setStatus(ap.dataset.approve, 'approved', me);
+      navigate('dashboard');
+    }
+  });
+}
