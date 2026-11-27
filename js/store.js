@@ -155,7 +155,7 @@ export const store = {
     for (const m of this.managersFor(u.homeLocationId)) {
       this.notify(m.id, `New volunteer sign-up: ${u.name} (${u.congregation || 'no congregation'}) is awaiting approval.`, 'volunteers?status=pending', false);
     }
-    this.notify(u.id, 'Thank you for signing up. A key person will review your details and approve your account.', 'dashboard', false);
+    this.notify(u.id, 'Thank you for signing up. Please add your S-73 details and availability in My Profile so your key person can review and approve your account.', 'profile', false);
     commit();
     return u;
   },

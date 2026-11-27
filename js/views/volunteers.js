@@ -2,7 +2,7 @@ import { html, openModal, toast, confirmDialog, download, toCSV, todayISO, slotS
 import { store } from '../store.js';
 import { navigate, refresh } from '../router.js';
 import {
-  volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL,
+  volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf, S73_STATUS,
 } from './forms.js';
 
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Key person', volunteer: 'Volunteer' };
@@ -91,7 +91,8 @@ export function volunteersView(root, params) {
               <td>${u.congregation || '—'}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
-                ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
+                ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}
+                ${u.role === 'volunteer' && u.status !== 'approved' ? html`<small class="block">S-73: ${S73_STATUS[u.s73Status] ? u.s73Status.replace('-', ' ') : 'not stated'}</small>` : ''}</td>
               <td><small>${availabilitySummary(u)}</small></td>
               <td class="num">${s.month}</td>
               <td class="num">${s.upcoming}</td>
@@ -117,11 +118,11 @@ export function volunteersView(root, params) {
 
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', () => {
-    const rows = [['Last name', 'First name', 'Middle name', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Languages', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Languages', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
-      rows.push([u.lastName, u.firstName, u.middleName, u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender,
+      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender,
         u.languages, (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours]);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');

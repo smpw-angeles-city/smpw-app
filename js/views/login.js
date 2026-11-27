@@ -75,8 +75,9 @@ export function applyView(root) {
     </header>
     <div class="card">
       <div class="notice">
-        This sign-up creates your scheduling account. It follows page 1 of the <strong>S-73-E</strong> application.
-        Your elders still handle the official S-73 form; once your key person confirms it is approved, you can book shifts.
+        Sign up with your name, contact details and congregation. After signing up you can add your
+        <strong>S-73</strong> application details and availability in <em>My Profile</em>.
+        Once your key person confirms your S-73 is approved, you can book shifts.
       </div>
       ${volunteerForm({}, 'apply', me)}
       <div class="actions">

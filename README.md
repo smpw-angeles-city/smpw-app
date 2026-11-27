@@ -7,7 +7,8 @@ This is the concept build for coordinators and key persons to review. It runs en
 ## What it does
 
 - Sign-in (demo): pick any coordinator, key person or volunteer profile to see the app from their point of view.
-- Volunteer sign-up: self-registration form based on page 1 of the S-73-E application. New sign-ups are "pending" until a key person approves them.
+- Volunteer sign-up: first name, middle initial, last name, Philippine mobile number, e-mail, congregation and data privacy consent (RA 10173). New sign-ups are "pending" until a key person approves them.
+- Volunteer profile: S-73 application details from page 1 of the S-73-E (S-73 status, availability, serving as, and so on), filled in after sign-up.
 - Key persons can also add approved volunteers directly.
 - Schedule: weekly grid per location, colour-coded by staffing (full, staffed, needs more, empty).
     - Volunteers book and cancel their own shifts.
@@ -25,7 +26,8 @@ This is the concept build for coordinators and key persons to review. It runs en
 
 ## Data and privacy
 
-- The S-73 has two parts. Only page 1 details needed for scheduling are collected.
+- Sign-up records data privacy consent and when it was given, in line with the Data Privacy Act of 2012 (RA 10173).
+- The S-73 has two parts. Only page 1 details needed for scheduling are collected, in the volunteer's profile.
 - Date of birth, date of baptism and the service committee's evaluation (page 2) are deliberately not stored. They stay on the paper form handled by the elders and circuit overseer; the app only records that the S-73 was approved and when.
 - In this concept build, all data lives in the viewer's browser (localStorage). Nothing is sent to a server.
 - The real key-person, committee and congregation names from the key-person sheet are in `js/seed.js` and are visible to anyone who opens the public site. All volunteers are fictional.

@@ -84,7 +84,7 @@ function person(rand, i, cong) {
   return {
     firstName: first,
     lastName: last,
-    middleName: '',
+    middleInitial: 'ABCDEGLMRS'[Math.floor(rand() * 10)],
     name: `${first} ${last}`,
     gender: male ? 'M' : 'F',
     email: `${first}.${last}${i}@example.com`.toLowerCase(),
@@ -145,7 +145,7 @@ export function buildSeed() {
   // Two self-registered applicants awaiting approval.
   for (const cong of ['Molave', 'Rose Park']) {
     const p = person(rand, n++, cong);
-    users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'self', s73Status: 'approved', createdAt: now, ...p });
+    users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'self', s73Status: 'approved', privacyConsent: true, privacyConsentAt: now, createdAt: now, ...p });
   }
 
   // Bookings for last week through next week.

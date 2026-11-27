@@ -4,6 +4,7 @@ import {
 import { store } from '../store.js';
 import { refresh, navigate } from '../router.js';
 import { openShift, availableFor } from './shift.js';
+import { needsS73Details } from './forms.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -58,12 +59,20 @@ function volunteerDashboard(me) {
       <h2>Your sign-up is awaiting approval</h2>
       <p>A key person for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
       You will get a notification as soon as you can book shifts.</p>
-      <p class="muted small">Meanwhile you can look at the schedule and update your availability in <a href="#/profile">My Profile</a>.</p>
+      <p class="muted small">Meanwhile you can look at the schedule.</p>
     </div>` : me.status !== 'approved' ? html`
     <div class="card status-card"><h2>Your account is ${me.status}</h2><p>Please speak with your key person.</p></div>` : '';
 
+  const detailsCard = needsS73Details(me) ? html`
+    <div class="card status-card info">
+      <h2>Complete your S-73 details</h2>
+      <p>Add your S-73 status, weekday availability and other details from the S-73-E application so your key person can approve you and suggest shifts that suit you.</p>
+      <a class="btn btn-primary" href="#/profile">Complete my profile</a>
+    </div>` : '';
+
   return html`
     ${statusCard}
+    ${detailsCard}
     <div class="kpis">
       ${kpi('Upcoming shifts', upcoming.length)}
       ${kpi('Shifts this month', monthDone.length)}
@@ -135,7 +144,7 @@ function managerDashboard(me) {
       <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
       <ul class="simple-list">
         ${pending.map((u) => html`<li>
-          <span class="grow"><strong>${u.name}</strong> <small>${u.congregation} · S-73: ${({ approved: 'approved', submitted: 'submitted to elders', 'not-yet': 'not submitted' })[u.s73Status] || 'unknown'}</small></span>
+          <span class="grow"><strong>${u.name}</strong> <small>${u.congregation} · ${u.mobile || u.email} · S-73: ${({ approved: 'approved', submitted: 'submitted to elders', 'not-yet': 'not submitted' })[u.s73Status] || 'details not added yet'}</small></span>
           <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
         </li>`)}
       </ul>
