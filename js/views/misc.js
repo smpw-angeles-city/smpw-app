@@ -5,7 +5,7 @@ import { refresh, navigate } from '../router.js';
 
 export function notificationsView(root) {
   const me = store.current();
-  const list = store.notificationsFor(me.id);
+  const list = store.notifications();
   root.innerHTML = String(html`
     <div class="page-head"><h1 class="page-title">Notifications</h1></div>
     <section class="card flush">
@@ -16,9 +16,9 @@ export function notificationsView(root) {
         </li>`)}
       </ul>` : html`<p class="muted pad">No notifications yet.</p>`}
     </section>
-    <p class="hint">In this concept, notifications appear inside the app. The production version can also send them by e-mail, SMS or phone push notification.</p>`);
+    <p class="hint">Notifications appear here, inside the app.</p>`);
   // Mark as read after showing the unread highlight.
-  setTimeout(() => store.markAllRead(me.id), 1500);
+  setTimeout(() => store.current()?.id === me.id && store.markAllRead(), 1500);
 }
 
 export function directoryView(root) {
@@ -26,23 +26,19 @@ export function directoryView(root) {
   root.innerHTML = String(html`
     <h1 class="page-title">Directory</h1>
     <section class="card">
-      <h2>Key persons &amp; areas</h2>
       <div class="table-scroll">
         <table class="data-table directory">
-          <thead><tr><th>Location</th><th>Key person</th><th>Congregations</th></tr></thead>
-          <tbody>${locs.map((l) => html`<tr>
-            <td><a href="#/schedule?loc=${l.id}"><strong>${l.name}</strong></a></td>
-            <td>${l.keyPersons.join(' & ')}</td>
-            <td>${l.openToAll ? (l.notes || 'All congregations') : html`${l.congregations.join(', ')} <small class="muted">(${l.congregations.length})</small>`}</td>
-          </tr>`)}</tbody>
+          <thead><tr><th>Location</th><th>Key person</th><th>Contact number</th></tr></thead>
+          <tbody>${locs.map((l) => {
+            // Key persons with an account, else the names typed on the location.
+            const people = l.contacts?.length ? l.contacts : l.keyPersons.map((name) => ({ name, mobile: '' }));
+            return html`<tr>
+              <td><a href="#/schedule?loc=${l.id}"><strong>${l.name}</strong></a></td>
+              <td>${people.map((p) => html`<div>${p.name}</div>`)}</td>
+              <td>${people.map((p) => html`<div>${p.mobile ? html`<a href="tel:${p.mobile.replace(/\s/g, '')}">${p.mobile}</a>` : '—'}</div>`)}</td>
+            </tr>`;
+          })}</tbody>
         </table>
-      </div>
-      <p class="muted small">Total congregations: ${locs.reduce((s, l) => s + l.congregations.length, 0)}</p>
-    </section>
-    <section class="card">
-      <h2>Committee</h2>
-      <div class="committee">
-        ${store.committee.map((c) => html`<div class="committee-group"><h3>${c.role}</h3><ul>${c.people.map((p) => html`<li>${p}</li>`)}</ul></div>`)}
       </div>
     </section>`);
 }
@@ -54,6 +50,9 @@ export function settingsView(root) {
     <section class="card">
       <h2>Booking rules</h2>
       <form class="form" id="rules">
+        <label class="inline"><input type="checkbox" name="selfBooking" ${s.selfBooking ? 'checked' : ''}>
+          Volunteers may book open shifts themselves (otherwise only key persons and coordinators schedule)</label>
+        <p class="hint">The rules below apply only when volunteers book for themselves, except the self-cancel cut-off.</p>
         <label class="inline"><input type="checkbox" name="allowAnyLocation" ${s.allowAnyLocation ? 'checked' : ''}>
           Volunteers may book any location (otherwise only their congregation's location and New Clark City)</label>
         <div class="grid-3">
@@ -64,7 +63,7 @@ export function settingsView(root) {
         <div class="actions"><button class="btn btn-primary">Save rules</button></div>
       </form>
     </section>
-    <section class="card">
+    ${store.demo ? html`<section class="card">
       <h2>Demo data</h2>
       <p class="muted">Everything in this concept is stored in this browser only. Export a copy to move it to another device or to keep a backup.</p>
       <div class="actions wrap left">
@@ -72,26 +71,28 @@ export function settingsView(root) {
         <label class="btn file-btn">Import data…<input type="file" id="import" accept="application/json,.json" hidden></label>
         <button class="btn btn-ghost-danger" id="reset">Reset to sample data</button>
       </div>
-    </section>`);
+    </section>` : ''}`);
 
-  root.querySelector('#rules').addEventListener('submit', (e) => {
+  root.querySelector('#rules').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
-    store.updateSettings({
+    const r = await store.updateSettings({
+      selfBooking: !!fd.get('selfBooking'),
       allowAnyLocation: !!fd.get('allowAnyLocation'),
       maxShiftsPerWeek: Math.max(0, Number(fd.get('maxShiftsPerWeek')) || 0),
       bookingWindowDays: Math.max(1, Number(fd.get('bookingWindowDays')) || 60),
       cancelCutoffHours: Math.max(0, Number(fd.get('cancelCutoffHours')) || 0),
     });
-    toast('Booking rules saved.', 'success');
+    toast(r.ok ? 'Booking rules saved.' : r.error, r.ok ? 'success' : 'error');
   });
+  if (!store.demo) return;
   root.querySelector('#export').addEventListener('click', () =>
     download(`smpw-data-${todayISO()}.json`, store.exportJSON(), 'application/json'));
   root.querySelector('#import').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
-      store.importJSON(await file.text());
+      await store.importJSON(await file.text());
       toast('Data imported.', 'success');
       if (!store.current()) navigate('login');
       else refresh();
@@ -101,8 +102,7 @@ export function settingsView(root) {
   });
   root.querySelector('#reset').addEventListener('click', async () => {
     if (!await confirmDialog('Replace all data in this browser with fresh sample data? This cannot be undone.', { okLabel: 'Reset', danger: true })) return;
-    store.reset();
-    store.logout();
+    await store.reset();
     navigate('login');
   });
 }

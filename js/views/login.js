@@ -1,4 +1,4 @@
-import { html, toast } from '../utils.js';
+import { html, toast, busy } from '../utils.js';
 import { store } from '../store.js';
 import { volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors } from './forms.js';
 import { navigate } from '../router.js';
@@ -14,30 +14,19 @@ function profileButton(u) {
     </button>`;
 }
 
-export function loginView(root) {
-  const users = store.users();
+// Demo: pick any sample person to see the app from their point of view.
+function demoPanel() {
+  const users = store.demoProfiles();
   const admins = users.filter((u) => u.role === 'admin');
   const keymen = users.filter((u) => u.role === 'keyman');
   const vols = users.filter((u) => u.role === 'volunteer');
   const sampleVols = store.locations().map((l) => vols.find((v) => v.homeLocationId === l.id && v.status === 'approved')).filter(Boolean);
   const pending = vols.filter((v) => v.status === 'pending');
-
-  root.innerHTML = String(html`
-  <div class="auth-page">
-    <div class="auth-hero">
-      <img src="assets/logo.jpeg" alt="SMPW Angeles City, Pampanga logo" class="auth-logo">
-      <h1>SMPW Scheduler</h1>
-      <p>Special Metropolitan Public Witnessing · Angeles City, Pampanga</p>
-      <div class="auth-cta">
-        <a class="btn btn-primary btn-lg" href="#/apply">Volunteer sign-up</a>
-      </div>
-      <p class="muted small">Book cart witnessing shifts at Tarlac Downtown Market, Capas Public Market, Concepcion Municipal Hall, PSAU and New Clark City.</p>
-    </div>
-
+  return html`
     <div class="auth-panel card">
       <div class="notice">
         <strong>Concept demo.</strong> Pick any profile below to see the app from that person's point of view.
-        All data is sample data stored only in this browser. The production version will use a secure sign-in.
+        All data is sample data stored only in this browser, and every person shown is fictional.
       </div>
       <h3>Coordinators</h3>
       <div class="profile-list">${admins.map(profileButton)}</div>
@@ -49,13 +38,107 @@ export function loginView(root) {
         <summary>All ${vols.length} volunteers</summary>
         <div class="profile-list">${vols.map(profileButton)}</div>
       </details>
+    </div>`;
+}
+
+// Real sign-in: an e-mailed one-time code, the same for returning and new volunteers.
+function signInPanel() {
+  return html`
+    <div class="auth-panel card">
+      <h2>Sign in</h2>
+      <form class="form" id="email-form" novalidate>
+        <p>Enter your e-mail address and we will send you a sign-in code. New volunteers start here too.</p>
+        ${store.devAuth ? html`<div class="notice"><strong>Local development.</strong> No e-mail is sent and any code is accepted.
+          Try <code>smpw.coordinator@example.com</code> or <code>andres.villanueva@example.com</code>.</div>` : ''}
+        <label>E-mail address<input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></label>
+        <div class="actions"><button class="btn btn-primary btn-lg">Send code</button></div>
+      </form>
+      <form class="form" id="code-form" novalidate hidden>
+        <p>We sent a code to <strong id="sent-to"></strong>. It can take a minute to arrive; check your spam folder too.</p>
+        <label>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+        <div class="actions">
+          <button type="button" class="btn" id="change-email">Use a different e-mail</button>
+          <button class="btn btn-primary btn-lg">Sign in</button>
+        </div>
+      </form>
+      <p class="form-error" role="alert" hidden></p>
+    </div>`;
+}
+
+function bindSignIn(root) {
+  const emailForm = root.querySelector('#email-form');
+  const codeForm = root.querySelector('#code-form');
+  const error = root.querySelector('.form-error');
+  const fail = (msg) => {
+    error.hidden = !msg;
+    error.textContent = msg || '';
+  };
+  const step = (code) => {
+    emailForm.hidden = code;
+    codeForm.hidden = !code;
+    (code ? codeForm.elements.code : emailForm.elements.email).focus();
+  };
+
+  emailForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const address = emailForm.elements.email.value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) return fail('Please enter a valid e-mail address.');
+    busy(emailForm.querySelector('button'), async () => {
+      try {
+        await store.startSignIn(address);
+        fail('');
+        root.querySelector('#sent-to').textContent = address;
+        step(true);
+      } catch (err) {
+        fail(err.message);
+      }
+    });
+  });
+  root.querySelector('#change-email').addEventListener('click', () => {
+    fail('');
+    step(false);
+  });
+  codeForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = codeForm.elements.code.value.trim();
+    if (!code) return fail('Enter the code from the e-mail.');
+    busy(codeForm.querySelector('button.btn-primary'), async () => {
+      try {
+        const r = await store.confirmSignIn(code);
+        if (r.resent) {
+          codeForm.reset();
+          return fail('Your e-mail address is confirmed. We have sent one more code to finish signing in; please enter it.');
+        }
+        if (!r.ok) return fail(r.error);
+        navigate('dashboard');
+      } catch (err) {
+        fail(err.message);
+      }
+    });
+  });
+}
+
+export function loginView(root) {
+  const places = store.locations().map((l) => l.name);
+  root.innerHTML = String(html`
+  <div class="auth-page">
+    <div class="auth-hero">
+      <img src="assets/logo.jpeg" alt="SMPW Angeles City, Pampanga logo" class="auth-logo">
+      <h1>SMPW Scheduler</h1>
+      <p>Special Metropolitan Public Witnessing · Angeles City, Pampanga</p>
+      ${store.demo ? html`<div class="auth-cta">
+        <a class="btn btn-primary btn-lg" href="#/apply">Volunteer sign-up</a>
+      </div>` : ''}
+      <p class="muted small">Book cart witnessing shifts${places.length ? ` at ${places.join(', ')}` : ''}.</p>
     </div>
+    ${store.demo ? demoPanel() : signInPanel()}
   </div>`);
 
-  root.addEventListener('click', (e) => {
+  if (!store.demo) return bindSignIn(root);
+  root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-login]');
     if (!b) return;
-    store.login(b.dataset.login);
+    await store.login(b.dataset.login);
     toast(`Signed in as ${store.current().name}`, 'success');
     navigate('dashboard');
   });
@@ -63,10 +146,11 @@ export function loginView(root) {
 
 export function applyView(root) {
   const me = store.current();
+  const back = html`<a href="#/${me ? 'dashboard' : 'login'}" class="back-link" data-back>← ${store.demo ? 'Back' : 'Sign out'}</a>`;
   root.innerHTML = String(html`
   <div class="apply-page">
     <header class="apply-head">
-      <a href="#/${me ? 'dashboard' : 'login'}" class="back-link">← Back</a>
+      ${back}
       <img src="assets/logo.jpeg" alt="" class="apply-logo">
       <div>
         <h1>Volunteer sign-up</h1>
@@ -75,27 +159,35 @@ export function applyView(root) {
     </header>
     <div class="card">
       <div class="notice">
-        Sign up with your name, contact details and congregation. After signing up you can add your
-        <strong>S-73</strong> application details and availability in <em>My Profile</em>.
-        Once your key person confirms your S-73 is approved, you can book shifts.
+        ${store.demo ? '' : html`<strong>${store.email()}</strong> is not registered yet. `}
+        Sign up with your name, mobile number and congregation. Your key person approves your account once your
+        S-73 application has been approved.
       </div>
       ${volunteerForm({}, 'apply', me)}
       <div class="actions">
-        <a class="btn" href="#/${me ? 'dashboard' : 'login'}">Cancel</a>
+        <a class="btn" href="#/${me ? 'dashboard' : 'login'}" data-back>${store.demo ? 'Cancel' : 'Sign out'}</a>
         <button class="btn btn-primary" id="submit-apply">Submit sign-up</button>
       </div>
     </div>
   </div>`);
 
+  if (!store.demo) {
+    root.querySelectorAll('[data-back]').forEach((a) => a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      await store.logout();
+      navigate('login');
+    }));
+  }
   const form = root.querySelector('#vol-form');
   bindVolunteerForm(form);
-  root.querySelector('#submit-apply').addEventListener('click', () => {
+  const submit = root.querySelector('#submit-apply');
+  submit.addEventListener('click', () => busy(submit, async () => {
     const { data, errors } = readVolunteerForm(form, 'apply');
     showFormErrors(form, errors);
     if (errors.length) return;
-    const u = store.submitApplication(data);
-    store.login(u.id);
+    const r = await store.submitApplication(data);
+    if (!r.ok) return showFormErrors(form, [r.error]);
     toast('Sign-up received. Your key person will review it.', 'success');
     navigate('dashboard');
-  });
+  }));
 }

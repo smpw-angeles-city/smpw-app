@@ -1,4 +1,4 @@
-import { html, raw, initials } from './utils.js';
+import { html, raw, initials, toISO, fromISO, startOfWeek } from './utils.js';
 import { store } from './store.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView, applyView } from './views/login.js';
@@ -49,8 +49,10 @@ const allowed = (me, key) => {
 };
 
 function shell(me, active) {
-  const unread = store.unreadCount(me.id);
+  const unread = store.unreadCount();
   const nav = Object.entries(ROUTES).filter(([k]) => allowed(me, k));
+  const banner = store.demo ? 'Concept preview · sample data saved only in this browser'
+    : store.devAuth ? 'Local development · test data, no real sign-in' : '';
   return html`
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
@@ -67,7 +69,7 @@ function shell(me, active) {
           <span class="avatar">${initials(me.name)}</span>
           <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
         </div>
-        <button class="btn btn-sm btn-block" id="logout">${icon('logout')} Switch profile</button>
+        <button class="btn btn-sm btn-block" id="logout">${icon('logout')} ${store.demo ? 'Switch profile' : 'Sign out'}</button>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
@@ -77,26 +79,54 @@ function shell(me, active) {
         <span class="topbar-title">${ROUTES[active].label}</span>
         <a class="icon-btn bell" href="#/notifications" aria-label="Notifications">${icon('bell')}${unread ? html`<span class="badge">${unread}</span>` : ''}</a>
       </header>
-      <div class="demo-banner">Concept preview · sample data saved only in this browser</div>
+      ${banner ? html`<div class="demo-banner">${banner}</div>` : ''}
       <main id="view" class="view"></main>
     </div>
   </div>`;
 }
 
-function render() {
+// Bookings older than the start of last month are fetched only when a screen asks for them.
+function historyNeeded(path, params) {
+  if (path === 'schedule' && /^\d{4}-\d{2}-\d{2}$/.test(params.week || '')) return toISO(startOfWeek(fromISO(params.week)));
+  if (path === 'reports' && /^\d{4}-\d{2}$/.test(params.month || '')) return `${params.month}-01`;
+  return null;
+}
+
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
   const app = document.getElementById('app');
   const { path, params } = parseHash();
-  const me = store.current();
   const view = document.createElement('div');
 
+  if (store.signedIn()) {
+    if (!store.loaded() || store.isStale()) await store.sync();
+    const from = historyNeeded(path, params);
+    if (from && !store.hasBookingsFrom(from)) await store.loadBookingsFrom(from);
+    if (seq !== renderSeq) return; // a newer navigation took over while loading
+    if (store.signedIn() && !store.loaded()) {
+      app.innerHTML = String(html`<div class="boot"><p>Could not load your data. Check your connection.</p>
+        <p><button class="btn btn-primary" id="retry">Try again</button> <button class="btn" id="signout">Sign out</button></p></div>`);
+      app.querySelector('#retry').addEventListener('click', render);
+      app.querySelector('#signout').addEventListener('click', async () => {
+        await store.logout();
+        navigate('login');
+      });
+      return;
+    }
+  }
+
+  const me = store.current();
   if (!me) {
-    if (path !== 'login' && path !== 'apply') return navigate('login');
+    // Signed in with a verified e-mail but no volunteer record yet: the only thing to do is sign up.
+    const target = store.demo ? (path === 'apply' ? 'apply' : 'login') : (store.signedIn() ? 'apply' : 'login');
+    if (path !== target) return navigate(target);
     app.replaceChildren(view);
     (path === 'apply' ? applyView : loginView)(view, params);
     window.scrollTo(0, 0);
     return;
   }
-  if (path === 'apply') {
+  if (path === 'apply' && store.demo) {
     app.replaceChildren(view);
     applyView(view, params);
     return;
@@ -118,17 +148,16 @@ function render() {
   app.querySelector('#menu').addEventListener('click', () => toggle(true));
   app.querySelector('#scrim').addEventListener('click', () => toggle(false));
   sidebar.addEventListener('click', (e) => e.target.closest('nav a') && toggle(false));
-  app.querySelector('#logout').addEventListener('click', () => {
-    store.logout();
+  app.querySelector('#logout').addEventListener('click', async () => {
+    await store.logout();
     navigate('login');
   });
 }
 
 // Keep the notification badges current when data changes from a modal.
 store.subscribe(() => {
-  const me = store.current();
-  if (!me) return;
-  const n = store.unreadCount(me.id);
+  if (!store.current()) return;
+  const n = store.unreadCount();
   document.querySelectorAll('.sidebar nav a[href="#/notifications"] .badge, .topbar .bell .badge').forEach((b) => b.remove());
   if (n) {
     document.querySelector('.sidebar nav a[href="#/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`);
@@ -136,11 +165,11 @@ store.subscribe(() => {
   }
 });
 
-// Other tabs changing the data: re-render this one.
+// Another tab changed the sample data or signed in or out: re-render this one.
 window.addEventListener('storage', (e) => {
   if (e.key?.startsWith('smpw-app')) location.reload();
 });
 
-if (store.current()) store.generateReminders(store.current().id);
+await store.init();
 startRouter(render);
 export { refresh };

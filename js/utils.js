@@ -1,4 +1,7 @@
 // Shared helpers: safe HTML templating, dates, UI primitives (toast, modal), file export.
+import { fmtDate, pad, slotParts, slotStartMs, todayManila } from './shared/dates.js';
+
+export { pad, fmtDate, fmtTime, slotParts, slotLabel, slotHours, slotsOverlap, isValidSlot } from './shared/dates.js';
 
 class Raw {
   constructor(s) { this.s = s; }
@@ -29,11 +32,9 @@ export function html(strings, ...vals) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-export const uid = (p = 'id') =>
-  `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-
-// ---------- Dates (all local time, ISO yyyy-mm-dd strings) ----------
-export const pad = (n) => String(n).padStart(2, '0');
+// ---------- Dates ----------
+// Shift times and "today" are Asia/Manila whatever the device is set to (shared/dates.js).
+// The Date-based helpers below only do calendar arithmetic for laying out weeks and months.
 export const toISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const fromISO = (s) => {
   const [y, m, d] = s.split('-').map(Number);
@@ -48,52 +49,21 @@ export const startOfWeek = (d) => {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   return addDays(x, -((x.getDay() + 6) % 7)); // Monday
 };
-export const todayISO = () => toISO(new Date());
+export const todayISO = () => todayManila();
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 export const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-export const fmtDate = (iso, opts = { weekday: 'short', month: 'short', day: 'numeric' }) =>
-  fromISO(iso).toLocaleDateString('en-PH', opts);
 export const fmtLongDate = (iso) =>
   fmtDate(iso, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 
-const toMinutes = (t) => {
-  const [h, m] = t.split(':').map(Number);
-  return h * 60 + m;
-};
-export const fmtTime = (t) => {
-  const [h, m] = t.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${pad(m)} ${h >= 12 ? 'PM' : 'AM'}`;
-};
-export const slotParts = (slot) => slot.split('-');
-export const slotLabel = (slot) => {
-  const [a, b] = slotParts(slot);
-  return `${fmtTime(a)} – ${fmtTime(b)}`;
-};
-export const slotHours = (slot) => {
-  const [a, b] = slotParts(slot);
-  return (toMinutes(b) - toMinutes(a)) / 60;
-};
-export const slotStart = (date, slot) => {
-  const d = fromISO(date);
-  const [h, m] = slotParts(slot)[0].split(':').map(Number);
-  d.setHours(h, m, 0, 0);
-  return d;
-};
-export const slotsOverlap = (a, b) => {
-  const [a1, a2] = slotParts(a).map(toMinutes);
-  const [b1, b2] = slotParts(b).map(toMinutes);
-  return a1 < b2 && b1 < a2;
-};
+export const slotStart = (date, slot) => new Date(slotStartMs(date, slot));
 // Maps a slot to the S-73 availability symbol: M = morning, A = afternoon, E = evening.
 export const slotPeriod = (slot) => {
-  const h = toMinutes(slotParts(slot)[0]) / 60;
+  const h = Number(slotParts(slot)[0].split(':')[0]);
   return h < 12 ? 'M' : h < 17 ? 'A' : 'E';
 };
-export const isValidSlot = (s) => /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(s) &&
-  toMinutes(slotParts(s)[1]) > toMinutes(slotParts(s)[0]);
 
 export const timeAgo = (isoTs) => {
   const s = (Date.now() - new Date(isoTs).getTime()) / 1000;
@@ -151,6 +121,17 @@ export function openModal(title, body, { wide = false, onMount } = {}) {
   return api;
 }
 
+// Runs an async action with its button disabled, so a slow connection cannot submit twice.
+export async function busy(btn, fn) {
+  if (btn.disabled) return undefined;
+  btn.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 export function confirmDialog(message, { okLabel = 'Confirm', danger = false } = {}) {
   return new Promise((resolve) => {
     let done = false;
@@ -188,8 +169,7 @@ export const toCSV = (rows) =>
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }).join(',')).join('\r\n');
 
-const icsStamp = (d) =>
-  `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+const icsStamp = (date, time) => `${date.replace(/-/g, '')}T${time.replace(':', '')}00`;
 const icsText = (s) => String(s).replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, '\\n');
 
 // Calendar file for one or more shifts; times are Asia/Manila local.
@@ -198,14 +178,13 @@ export function buildICS(events) {
   const utc = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}00Z`;
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SMPW Angeles City//Scheduler//EN', 'CALSCALE:GREGORIAN'];
   for (const ev of events) {
-    const start = slotStart(ev.date, ev.slot);
-    const end = slotStart(ev.date, `${slotParts(ev.slot)[1]}-23:59`);
+    const [start, end] = slotParts(ev.slot);
     lines.push(
       'BEGIN:VEVENT',
-      `UID:${ev.id}@smpw-angeles-city`,
+      `UID:${ev.id.replace(/[^\w-]/g, '-')}@smpw-angeles-city`,
       `DTSTAMP:${utc}`,
-      `DTSTART;TZID=Asia/Manila:${icsStamp(start)}`,
-      `DTEND;TZID=Asia/Manila:${icsStamp(end)}`,
+      `DTSTART;TZID=Asia/Manila:${icsStamp(ev.date, start)}`,
+      `DTEND;TZID=Asia/Manila:${icsStamp(ev.date, end)}`,
       `SUMMARY:${icsText(`SMPW – ${ev.location}`)}`,
       `LOCATION:${icsText(ev.location)}`,
       `DESCRIPTION:${icsText(ev.description || '')}`,

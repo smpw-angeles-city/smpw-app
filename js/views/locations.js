@@ -1,4 +1,4 @@
-import { html, openModal, toast, confirmDialog, fmtDate, slotLabel, isValidSlot, todayISO, DAY_SHORT, WEEK_ORDER } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, fmtDate, slotLabel, isValidSlot, todayISO, DAY_SHORT, WEEK_ORDER } from '../utils.js';
 import { store } from '../store.js';
 import { refresh } from '../router.js';
 
@@ -30,7 +30,8 @@ function editLocation(loc, me) {
     </form>
     <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-save>Save</button></div>`, { wide: true });
 
-  modal.el.querySelector('[data-save]').addEventListener('click', () => {
+  const save = modal.el.querySelector('[data-save]');
+  save.addEventListener('click', () => busy(save, async () => {
     const form = modal.el.querySelector('#loc-form');
     const fd = new FormData(form);
     const lines = (k) => String(fd.get(k) || '').split('\n').map((s) => s.trim()).filter(Boolean);
@@ -59,11 +60,16 @@ function editLocation(loc, me) {
     box.hidden = !errors.length;
     box.textContent = errors.join(' ');
     if (errors.length) return;
-    store.saveLocation(data);
+    const r = await store.saveLocation(data);
+    if (!r.ok) {
+      box.hidden = false;
+      box.textContent = r.error;
+      return;
+    }
     modal.close();
     toast('Location saved.', 'success');
     refresh();
-  });
+  }));
 }
 
 export function locationsView(root) {
@@ -113,7 +119,8 @@ export function locationsView(root) {
     const un = e.target.closest('[data-unclose]');
     if (un) {
       const [id, date] = un.dataset.unclose.split('|');
-      store.removeClosure(id, date);
+      const r = await store.removeClosure(id, date);
+      if (!r.ok) toast(r.error, 'error');
       refresh();
     }
   });
@@ -126,9 +133,8 @@ export function locationsView(root) {
     const locId = f.dataset.loc;
     const affected = store.bookingsOn(locId, date);
     if (affected.length && !await confirmDialog(`${affected.length} booking(s) exist on that day. They will be cancelled and the volunteers notified.`, { okLabel: 'Close day', danger: true })) return;
-    for (const b of affected) store.cancel(b.id, me.id, `Location closed – ${reason}`);
-    store.addClosure(locId, date, reason);
-    toast('Closed date added.', 'success');
+    const r = await store.addClosure(locId, date, reason);
+    toast(r.ok ? 'Closed date added.' : r.error, r.ok ? 'success' : 'error');
     refresh();
   }));
 }

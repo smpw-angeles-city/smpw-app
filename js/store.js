@@ -1,317 +1,192 @@
-// Data layer. In this concept build everything lives in the browser's localStorage.
-// The public methods are the seam for a hosted backend (e.g. Firebase Firestore) later:
-// views only call `store.*`, never touch storage directly.
-import { buildSeed, DATA_VERSION, DEFAULT_SETTINGS, congregationLocation, LOCATIONS } from './seed.js';
-import {
-  uid, toISO, fromISO, addDays, startOfWeek, slotStart, slotsOverlap, slotLabel, fmtDate, todayISO,
-} from './utils.js';
+// Data layer for the views. Reads are synchronous, from the last snapshot the backend sent (already limited
+// to what this person may see). Changes are asynchronous: they go to the backend, which checks permissions
+// and rules, and the snapshot is then refreshed. The backend is the server in 'api' mode, or the same
+// service running in this browser over sample data in 'demo' mode.
+import { config } from './config.js';
+import * as auth from './auth.js';
+import * as rules from './shared/rules.js';
+import { addDaysISO, dayOfWeek } from './shared/dates.js';
 
-const KEY = 'smpw-app-demo-v1';
-const SESSION_KEY = 'smpw-app-session';
+const demo = config.mode !== 'api';
 const listeners = new Set();
-let memorySession = null;
+const EMPTY = { me: null, email: '', settings: {}, locations: [], users: [], bookings: [], notifications: [], bookingsFrom: '9999-12-31' };
+const OFFLINE = { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
 
-function readLS(k) {
-  try { return localStorage.getItem(k); } catch { return null; }
-}
-function writeLS(k, v) {
-  try {
-    if (v == null) localStorage.removeItem(k);
-    else localStorage.setItem(k, v);
-  } catch { /* storage unavailable: keep working in memory */ }
-}
+let backend = null;
+let snap = EMPTY;
+let usersById = new Map();
+let teams = new Map(); // "loc|date|slot" -> bookings
+let historyFrom = null; // earliest booking date requested so far
+let syncedAt = 0;
 
-function loadDb() {
-  const s = readLS(KEY);
-  if (s) {
+const teamKey = (locId, date, slot) => `${locId}|${date}|${slot}`;
+
+const apiBackend = {
+  signedIn: () => auth.signedIn(),
+  async call(action, args = {}) {
+    const authorization = await auth.token();
+    if (!authorization) return { ok: false, error: 'Please sign in again.', signedOut: true };
     try {
-      const d = JSON.parse(s);
-      if (d?.version === DATA_VERSION) return d;
-    } catch { /* fall through to seed */ }
+      const res = await fetch(`${config.apiUrl}/${action}`, {
+        method: 'POST',
+        headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+        body: JSON.stringify(args),
+      });
+      if (res.status === 401) {
+        auth.signOut();
+        return { ok: false, error: 'Please sign in again.', signedOut: true };
+      }
+      return await res.json();
+    } catch {
+      return OFFLINE;
+    }
+  },
+  logout: () => auth.signOut(),
+};
+
+function adopt(s) {
+  snap = s;
+  usersById = new Map(s.users.map((u) => [u.id, u]));
+  teams = new Map();
+  for (const b of s.bookings) {
+    const k = teamKey(b.locationId, b.date, b.slot);
+    if (!teams.has(k)) teams.set(k, []);
+    teams.get(k).push(b);
   }
-  const d = buildSeed();
-  writeLS(KEY, JSON.stringify(d));
-  return d;
-}
-
-let db = loadDb();
-
-function commit() {
-  writeLS(KEY, JSON.stringify(db));
+  syncedAt = Date.now();
   listeners.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 }
 
-const fail = (error) => ({ ok: false, error });
-const shiftText = (loc, date, slot) => `${loc.name} on ${fmtDate(date)} (${slotLabel(slot)})`;
+async function pull() {
+  // Signed out, the demo still needs the location list for its sign-up form; the server gives nothing.
+  if (!demo && !backend.signedIn()) {
+    adopt(EMPTY);
+    return { ok: true };
+  }
+  const r = await backend.call('sync', historyFrom ? { from: historyFrom } : {});
+  if (r.ok) adopt(r);
+  else if (r.signedOut) adopt(EMPTY);
+  return r;
+}
 
-export const ALL_CONGREGATIONS = LOCATIONS.flatMap((l) => l.congregations).sort((a, b) => a.localeCompare(b));
+async function change(action, args) {
+  const r = await backend.call(action, args);
+  if (r.ok) await pull();
+  else if (r.signedOut) adopt(EMPTY);
+  return r;
+}
 
 export const store = {
+  demo,
+  devAuth: !demo && config.auth === 'dev',
+
+  async init() {
+    backend = demo ? (await import('./demo-backend.js')).demoBackend : apiBackend;
+    return pull();
+  },
   subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
   },
+  sync: () => pull(),
+  isStale: (ms = 60e3) => Date.now() - syncedAt > ms,
 
   // ---------- Session ----------
-  current() {
-    const id = readLS(SESSION_KEY) ?? memorySession;
-    return id ? this.user(id) : null;
+  signedIn: () => !!backend?.signedIn(),
+  current: () => snap.me,
+  email: () => snap.email || auth.email(),
+  demoProfiles: () => backend.profiles(),
+  async login(id) { // demo only
+    backend.login(id);
+    return pull();
   },
-  login(id) {
-    memorySession = id;
-    writeLS(SESSION_KEY, id);
-    this.generateReminders(id);
+  startSignIn: (address) => auth.start(address),
+  async confirmSignIn(code) {
+    if (!(await auth.confirm(code))) return { ok: false, resent: true };
+    return pull();
   },
   logout() {
-    memorySession = null;
-    writeLS(SESSION_KEY, null);
+    backend.logout();
+    historyFrom = null;
+    return pull();
   },
+  // False when signed in but the first load failed (e.g. offline).
+  loaded: () => snap !== EMPTY,
 
   // ---------- Settings ----------
-  get settings() { return { ...DEFAULT_SETTINGS, ...db.settings }; },
-  updateSettings(patch) {
-    db.settings = { ...this.settings, ...patch };
-    commit();
-  },
-  get committee() { return db.committee || []; },
+  get settings() { return { ...rules.DEFAULT_SETTINGS, ...snap.settings }; },
+  updateSettings: (settings) => change('updateSettings', { settings }),
 
   // ---------- Locations ----------
   locations({ includeInactive = false } = {}) {
-    return db.locations.filter((l) => includeInactive || l.active !== false);
+    return snap.locations.filter((l) => includeInactive || l.active !== false);
   },
-  location(id) { return db.locations.find((l) => l.id === id); },
-  saveLocation(loc) {
-    const i = db.locations.findIndex((l) => l.id === loc.id);
-    if (i >= 0) db.locations[i] = { ...db.locations[i], ...loc };
-    else db.locations.push({ closures: [], active: true, ...loc, id: loc.id || uid('loc') });
-    commit();
-  },
-  addClosure(locId, date, reason) {
-    const loc = this.location(locId);
-    loc.closures = [...(loc.closures || []).filter((c) => c.date !== date), { date, reason }]
-      .sort((a, b) => a.date.localeCompare(b.date));
-    commit();
-  },
-  removeClosure(locId, date) {
-    const loc = this.location(locId);
-    loc.closures = (loc.closures || []).filter((c) => c.date !== date);
-    commit();
-  },
+  location(id) { return snap.locations.find((l) => l.id === id); },
+  saveLocation: (location) => change('saveLocation', { location }),
+  addClosure: (locationId, date, reason) => change('addClosure', { locationId, date, reason }),
+  removeClosure: (locationId, date) => change('removeClosure', { locationId, date }),
   closureOn(locId, date) {
     return this.location(locId)?.closures?.find((c) => c.date === date) || null;
   },
-  // Locations a volunteer may self-book.
-  canVolunteerAt(user, locId) {
-    const loc = this.location(locId);
-    if (!loc || !user) return false;
-    return loc.openToAll || user.homeLocationId === locId || this.settings.allowAnyLocation ||
-      user.role !== 'volunteer';
-  },
-  locationsFor(user) {
-    return this.locations().filter((l) => this.canVolunteerAt(user, l.id));
-  },
-  homeLocationFor(congregation) { return congregationLocation(congregation); },
+  canVolunteerAt(user, locId) { return rules.canVolunteerAt(user, this.location(locId), this.settings); },
+  locationsFor(user) { return this.locations().filter((l) => this.canVolunteerAt(user, l.id)); },
 
-  // ---------- Users ----------
-  users() { return db.users; },
-  user(id) { return db.users.find((u) => u.id === id); },
-  volunteers() { return db.users.filter((u) => u.status !== 'deleted'); },
-  saveUser(u) {
-    const name = [u.firstName, u.lastName].filter(Boolean).join(' ') || u.name;
-    const record = { ...u, name };
-    if (record.congregation) record.homeLocationId = congregationLocation(record.congregation);
-    const i = db.users.findIndex((x) => x.id === u.id);
-    if (i >= 0) db.users[i] = { ...db.users[i], ...record };
-    else db.users.push({ role: 'volunteer', status: 'approved', locationIds: [], createdAt: new Date().toISOString(), ...record, id: uid('u') });
-    commit();
-    return i >= 0 ? db.users[i] : db.users[db.users.length - 1];
-  },
-  removeUser(id) {
-    db.users = db.users.filter((u) => u.id !== id);
-    db.bookings = db.bookings.filter((b) => b.userId !== id);
-    db.notifications = db.notifications.filter((n) => n.userId !== id);
-    commit();
-  },
-  isManager(user) { return user && (user.role === 'admin' || user.role === 'keyman'); },
-  canManage(user, locId) {
-    if (!user) return false;
-    return user.role === 'admin' || (user.role === 'keyman' && (user.locationIds || []).includes(locId));
-  },
-  // Volunteers a manager may see: admins see all; key persons see their locations' congregations,
-  // and key persons of an open-to-all location see everyone.
-  canSeeVolunteer(me, u) {
-    if (!me) return false;
-    if (me.role === 'admin' || me.id === u.id) return true;
-    if (me.role !== 'keyman') return false;
-    const mine = me.locationIds || [];
-    return mine.includes(u.homeLocationId) || mine.some((id) => this.location(id)?.openToAll);
-  },
-  managersFor(locId) {
-    return db.users.filter((u) => u.role === 'admin' || (u.role === 'keyman' && (u.locationIds || []).includes(locId)));
-  },
-
-  submitApplication(data) {
-    const u = this.saveUser({ ...data, role: 'volunteer', status: 'pending', source: 'self' });
-    for (const m of this.managersFor(u.homeLocationId)) {
-      this.notify(m.id, `New volunteer sign-up: ${u.name} (${u.congregation || 'no congregation'}) is awaiting approval.`, 'volunteers?status=pending', false);
-    }
-    this.notify(u.id, 'Thank you for signing up. Please add your S-73 details and availability in My Profile so your key person can review and approve your account.', 'profile', false);
-    commit();
-    return u;
-  },
-  setStatus(userId, status, actor) {
-    const u = this.user(userId);
-    if (!u) return;
-    u.status = status;
-    if (status === 'approved') {
-      u.approvedBy = actor?.name;
-      u.approvedAt = new Date().toISOString();
-      this.notify(u.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}. You can now book shifts.`, 'schedule', false);
-    }
-    if (status === 'inactive' || status === 'declined') {
-      const now = new Date();
-      db.bookings = db.bookings.filter((b) => b.userId !== userId || slotStart(b.date, b.slot) < now);
-      if (status === 'declined') this.notify(u.id, 'Your sign-up could not be approved at this time. Please speak with your key person.', 'dashboard', false);
-    }
-    commit();
-  },
+  // ---------- People ----------
+  users() { return snap.users; },
+  user(id) { return usersById.get(id); },
+  saveUser: (user) => change('saveUser', { user }),
+  removeUser: (userId) => change('removeUser', { userId }),
+  submitApplication: (data) => change('submitApplication', { data }),
+  setStatus: (userId, status) => change('setStatus', { userId, status }),
+  isManager: rules.isManager,
+  canManage: rules.canManage,
+  canSeeVolunteer(me, u) { return rules.canSeeVolunteer(me, u, snap.locations); },
 
   // ---------- Bookings ----------
-  bookings() { return db.bookings; },
-  booking(id) { return db.bookings.find((b) => b.id === id); },
-  bookingsOn(locId, date) { return db.bookings.filter((b) => b.locationId === locId && b.date === date); },
-  shiftTeam(locId, date, slot) {
-    return db.bookings.filter((b) => b.locationId === locId && b.date === date && b.slot === slot);
-  },
+  booking(id) { return snap.bookings.find((b) => b.id === id); },
+  bookingsOn(locId, date) { return snap.bookings.filter((b) => b.locationId === locId && b.date === date); },
+  shiftTeam(locId, date, slot) { return teams.get(teamKey(locId, date, slot)) || []; },
   bookingsForUser(userId) {
-    return db.bookings.filter((b) => b.userId === userId)
+    return snap.bookings.filter((b) => b.userId === userId)
       .sort((a, b) => (a.date + a.slot).localeCompare(b.date + b.slot));
   },
   bookingsBetween(fromIso, toIso, locId) {
-    return db.bookings.filter((b) => b.date >= fromIso && b.date <= toIso && (!locId || b.locationId === locId));
+    return snap.bookings.filter((b) => b.date >= fromIso && b.date <= toIso && (!locId || b.locationId === locId));
   },
   // Every scheduled shift instance for a location between two dates (inclusive).
   shiftsBetween(loc, fromIso, toIso) {
     const out = [];
-    for (let d = fromISO(fromIso); toISO(d) <= toIso; d = addDays(d, 1)) {
-      const date = toISO(d);
-      if (!loc.days.includes(d.getDay()) || this.closureOn(loc.id, date)) continue;
+    for (let date = fromIso; date <= toIso; date = addDaysISO(date, 1)) {
+      if (!loc.days.includes(dayOfWeek(date)) || this.closureOn(loc.id, date)) continue;
       for (const slot of loc.slots) out.push({ locationId: loc.id, date, slot });
     }
     return out;
   },
-
-  book({ locationId, date, slot, userId }, actorId) {
-    const s = this.settings;
-    const actor = this.user(actorId);
-    const u = this.user(userId);
-    const loc = this.location(locationId);
-    const self = actorId === userId;
-    if (!u || !actor) return fail('Volunteer not found.');
-    if (!loc || loc.active === false) return fail('This location is not active.');
-    if (u.status !== 'approved') return fail(`${u.name} is not yet approved for SMPW.`);
-    if (!self && !this.canManage(actor, locationId)) return fail('Only the key person for this location can assign others.');
-    if (self && !this.canManage(actor, locationId) && !this.canVolunteerAt(u, locationId)) {
-      return fail('This location is assigned to other congregations.');
-    }
-    const d = fromISO(date);
-    if (!loc.days.includes(d.getDay())) return fail('This location is not scheduled on that day.');
-    if (!loc.slots.includes(slot)) return fail('That time slot does not exist.');
-    const closure = this.closureOn(locationId, date);
-    if (closure) return fail(`Closed on this day: ${closure.reason}`);
-    if (slotStart(date, slot) <= new Date()) return fail('This shift has already started.');
-    if (self && !this.canManage(actor, locationId) && d > addDays(new Date(), s.bookingWindowDays)) {
-      return fail(`Shifts can be booked up to ${s.bookingWindowDays} days ahead.`);
-    }
-    const team = this.shiftTeam(locationId, date, slot);
-    if (team.some((b) => b.userId === userId)) return fail(`${u.name} is already on this shift.`);
-    if (team.length >= loc.capacity) return fail('This shift is full.');
-    const clash = db.bookings.find((b) => b.userId === userId && b.date === date && slotsOverlap(b.slot, slot));
-    if (clash) return fail(`${u.name} already has a shift at ${this.location(clash.locationId)?.name} at that time.`);
-    if (self && s.maxShiftsPerWeek > 0) {
-      const ws = toISO(startOfWeek(d));
-      const we = toISO(addDays(startOfWeek(d), 6));
-      const count = db.bookings.filter((b) => b.userId === userId && b.date >= ws && b.date <= we).length;
-      if (count >= s.maxShiftsPerWeek) return fail(`You have reached the limit of ${s.maxShiftsPerWeek} shifts in one week.`);
-    }
-    const b = { id: uid('b'), locationId, date, slot, userId, createdBy: actorId, createdAt: new Date().toISOString() };
-    db.bookings.push(b);
-    if (!self) this.notify(userId, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts', false);
-    commit();
-    return { ok: true, booking: b };
+  // Other people's bookings are loaded from the start of last month; older ones on request.
+  hasBookingsFrom: (date) => snap.bookingsFrom <= date,
+  async loadBookingsFrom(date) {
+    if (snap.bookingsFrom <= date) return { ok: true };
+    historyFrom = date;
+    return pull();
   },
-
-  cancel(bookingId, actorId, reason = '') {
-    const b = this.booking(bookingId);
-    const actor = this.user(actorId);
-    if (!b || !actor) return fail('Booking not found.');
-    const loc = this.location(b.locationId);
-    const manager = this.canManage(actor, b.locationId);
-    const self = b.userId === actorId;
-    if (!self && !manager) return fail('You cannot cancel this booking.');
-    const start = slotStart(b.date, b.slot);
-    if (start <= new Date()) return fail('This shift has already started.');
-    const cutoff = this.settings.cancelCutoffHours;
-    if (self && !manager && start - Date.now() < cutoff * 3600e3) {
-      return fail(`Shifts starting within ${cutoff} hours cannot be cancelled online. Please contact your key person.`);
-    }
-    db.bookings = db.bookings.filter((x) => x.id !== bookingId);
-    const u = this.user(b.userId);
-    const why = reason ? ` Reason: ${reason}` : '';
-    if (self) {
-      for (const m of this.managersFor(b.locationId).filter((m) => m.role === 'keyman')) {
-        this.notify(m.id, `${u?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${toISO(startOfWeek(fromISO(b.date)))}`, false);
-      }
-    } else {
-      this.notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts', false);
-    }
-    commit();
-    return { ok: true };
-  },
+  book: (shift) => change('book', shift),
+  cancel: (id, reason = '') => change('cancel', { id, reason }),
 
   // ---------- Notifications ----------
-  notify(userId, text, link = '', save = true) {
-    db.notifications.unshift({ id: uid('n'), userId, text, link, createdAt: new Date().toISOString(), read: false });
-    if (db.notifications.length > 1000) db.notifications.length = 1000;
-    if (save) commit();
-  },
-  notificationsFor(userId) { return db.notifications.filter((n) => n.userId === userId); },
-  unreadCount(userId) { return db.notifications.filter((n) => n.userId === userId && !n.read).length; },
-  markAllRead(userId) {
-    let changed = false;
-    db.notifications.forEach((n) => {
-      if (n.userId === userId && !n.read) { n.read = true; changed = true; }
-    });
-    if (changed) commit();
-  },
-  // Reminder for shifts today and tomorrow, created once per booking.
-  generateReminders(userId) {
-    const t = todayISO();
-    const tm = toISO(addDays(new Date(), 1));
-    let changed = false;
-    for (const b of db.bookings) {
-      if (b.userId !== userId || b.reminded || (b.date !== t && b.date !== tm)) continue;
-      if (slotStart(b.date, b.slot) < new Date()) continue;
-      const loc = this.location(b.locationId);
-      this.notify(userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts', false);
-      b.reminded = true;
-      changed = true;
-    }
-    if (changed) commit();
+  notifications() { return snap.notifications; },
+  unreadCount() { return snap.notifications.filter((n) => !n.read).length; },
+  async markAllRead() {
+    if (this.unreadCount()) await change('markAllRead');
   },
 
-  // ---------- Data admin ----------
-  exportJSON() { return JSON.stringify(db, null, 2); },
-  importJSON(text) {
-    const d = JSON.parse(text);
-    if (d?.version !== DATA_VERSION || !Array.isArray(d.users) || !Array.isArray(d.locations)) {
-      throw new Error('This file is not an SMPW data export.');
-    }
-    db = d;
-    commit();
+  // ---------- Demo data ----------
+  exportJSON: () => backend.exportJSON(),
+  async importJSON(text) {
+    backend.importJSON(text);
+    return pull();
   },
   reset() {
-    db = buildSeed();
-    commit();
+    backend.reset();
+    return this.logout();
   },
 };

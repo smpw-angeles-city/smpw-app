@@ -1,11 +1,11 @@
 // Shift detail modal shared by the schedule, dashboard and My Shifts views.
 import {
-  html, openModal, toast, confirmDialog, fmtLongDate, fmtDate, slotLabel, slotStart, slotPeriod, fromISO,
+  html, openModal, toast, confirmDialog, busy, fmtLongDate, fmtDate, slotLabel, slotStart, slotPeriod, fromISO,
   whatsappLink, copyText, download, buildICS, DAY_NAMES,
 } from '../utils.js';
 import { store } from '../store.js';
 
-// Does the volunteer's S-73 availability cover this day/slot?
+// Does the volunteer's stated availability cover this day/slot?
 export function availableFor(u, date, slot) {
   const day = fromISO(date).getDay();
   if (day === 6) return (u.weekendSat || 0) > 0;
@@ -46,7 +46,8 @@ export function openShift(locId, date, slot, onChange) {
   const mine = team.find((b) => b.userId === me.id);
   const past = slotStart(date, slot) <= new Date();
   const full = team.length >= loc.capacity;
-  const canSelfBook = !past && !mine && !full && me.status === 'approved' && store.canVolunteerAt(me, locId);
+  const selfBooking = manage || store.settings.selfBooking;
+  const canSelfBook = selfBooking && !past && !mine && !full && me.status === 'approved' && store.canVolunteerAt(me, locId);
   const showContacts = manage || !!mine;
 
   let candidates = [];
@@ -86,8 +87,9 @@ export function openShift(locId, date, slot, onChange) {
     ${team.length < loc.minPerShift && !past ? html`<p class="warn-text">At least ${loc.minPerShift} publishers are needed for this cart.</p>` : ''}
 
     ${past ? html`<p class="muted">This shift has already started or finished.</p>` : ''}
-    ${me.status !== 'approved' ? html`<p class="muted">Your account is awaiting approval, so you cannot book yet.</p>` : ''}
-    ${!past && me.status === 'approved' && !store.canVolunteerAt(me, locId) ? html`<p class="muted">This location is served by its assigned congregations.</p>` : ''}
+    ${!selfBooking && !past ? html`<p class="muted">Shifts are arranged by your key person. Contact them to be scheduled.</p>` : ''}
+    ${selfBooking && me.status !== 'approved' ? html`<p class="muted">Your account is awaiting approval, so you cannot book yet.</p>` : ''}
+    ${selfBooking && !past && me.status === 'approved' && !store.canVolunteerAt(me, locId) ? html`<p class="muted">This location is served by its assigned congregations.</p>` : ''}
 
     ${manage && candidates.length ? html`
       <h3 class="section-title">Assign a volunteer</h3>
@@ -97,7 +99,7 @@ export function openShift(locId, date, slot, onChange) {
         </select>
         <button class="btn btn-primary" data-assign>Assign</button>
       </div>
-      <p class="hint">✓ = available on ${DAY_NAMES[fromISO(date).getDay()]} ${({ M: 'morning', A: 'afternoon', E: 'evening' })[slotPeriod(slot)]}s according to their S-73 availability.</p>` : ''}
+      <p class="hint">✓ = available on ${DAY_NAMES[fromISO(date).getDay()]} ${({ M: 'morning', A: 'afternoon', E: 'evening' })[slotPeriod(slot)]}s according to the availability in their profile.</p>` : ''}
 
     <div class="actions wrap">
       ${manage ? html`<a class="btn btn-sm" target="_blank" rel="noopener" href="${whatsappLink(teamMessage(loc, date, slot))}">Share on WhatsApp</a>
@@ -112,17 +114,27 @@ export function openShift(locId, date, slot, onChange) {
     toast(msg, 'success');
     onChange?.();
   };
+  // The server may refuse what this screen offered, e.g. when someone else took the last place first.
+  const failed = (r) => {
+    toast(r.error, 'error');
+    onChange?.();
+  };
   modal.el.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-book]')) {
-      const r = store.book({ locationId: locId, date, slot, userId: me.id }, me.id);
-      if (!r.ok) return toast(r.error, 'error');
-      done('Shift booked. Thank you!');
+      await busy(t.closest('[data-book]'), async () => {
+        const r = await store.book({ locationId: locId, date, slot, userId: me.id });
+        if (!r.ok) return failed(r);
+        done('Shift booked. Thank you!');
+      });
     } else if (t.closest('[data-assign]')) {
-      const userId = modal.el.querySelector('#assign-user').value;
-      const r = store.book({ locationId: locId, date, slot, userId }, me.id);
-      if (!r.ok) return toast(r.error, 'error');
-      done(`${store.user(userId).name} assigned.`);
+      await busy(t.closest('[data-assign]'), async () => {
+        const userId = modal.el.querySelector('#assign-user').value;
+        const name = store.user(userId)?.name;
+        const r = await store.book({ locationId: locId, date, slot, userId });
+        if (!r.ok) return failed(r);
+        done(`${name} assigned.`);
+      });
     } else if (t.closest('[data-remove]')) {
       const b = store.booking(t.closest('[data-remove]').dataset.remove);
       const self = b.userId === me.id;
@@ -130,8 +142,8 @@ export function openShift(locId, date, slot, onChange) {
         ? `Cancel your shift at ${loc.name} on ${fmtDate(date)}? Your key person will be notified.`
         : `Remove ${store.user(b.userId)?.name} from this shift? They will be notified.`, { okLabel: self ? 'Cancel shift' : 'Remove', danger: true });
       if (!ok) return;
-      const r = store.cancel(b.id, me.id);
-      if (!r.ok) return toast(r.error, 'error');
+      const r = await store.cancel(b.id);
+      if (!r.ok) return failed(r);
       done(self ? 'Your shift was cancelled.' : 'Volunteer removed.');
     } else if (t.closest('[data-copy]')) {
       copyText(teamMessage(loc, date, slot));

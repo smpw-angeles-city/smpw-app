@@ -1,0 +1,366 @@
+// Every action the app can perform, written once against a storage interface (`repo`).
+// The browser demo runs it over localStorage (memory-repo.js); the server runs it over DynamoDB.
+// Each action takes ctx = { actor, email }: the signed-in person's record, or just their verified e-mail
+// when they have no record yet. Permissions are checked here, never in the views.
+import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
+import {
+  DEFAULT_SETTINGS, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
+  homeLocationFor, isManager, shiftText,
+} from './rules.js';
+
+const fail = (error) => ({ ok: false, error });
+const NOT_ALLOWED = 'You do not have permission to do that.';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const AVAIL = ['M', 'A', 'E', 'H', 'F', 'NA'];
+const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+
+// What each kind of editor may change on a person's record.
+const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
+  'availability', 'weekendSat', 'weekendSun'];
+const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
+const ADMIN_FIELDS = ['role', 'locationIds'];
+
+const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const list = (v) => (Array.isArray(v) ? v.slice(0, 30).map((x) => text(x, 80)).filter(Boolean) : []);
+const int = (v, min, max, dflt) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Math.round(Number(v)))) : dflt);
+
+function cleanField(k, v) {
+  if (k === 'availability') return Object.fromEntries(WEEKDAYS.map((d) => [d, AVAIL.includes(v?.[d]) ? v[d] : 'NA']));
+  if (k === 'servingAs') return SERVING.filter((s) => Array.isArray(v) && v.includes(s));
+  if (k === 'locationIds') return list(v);
+  if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
+  if (k === 'email') return text(v).toLowerCase();
+  if (k === 'middleInitial') return text(v, 1).toUpperCase();
+  if (k === 'notes') return text(v, 1000);
+  return text(v);
+}
+
+const randomId = (prefix) => {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(8));
+  return `${prefix}-${[...bytes].map((b) => b.toString(36).padStart(2, '0')).join('').slice(0, 12)}`;
+};
+
+// What other people may see of someone they share a shift with: first name and last initial only.
+const publicCard = (u) => ({
+  id: u.id, limited: true, role: 'volunteer', firstName: u.firstName || u.name,
+  name: u.firstName && u.lastName ? `${u.firstName} ${u.lastName.charAt(0)}.` : u.name,
+});
+const staffCard = (u) => ({
+  id: u.id, limited: true, role: u.role, status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
+  locationIds: u.locationIds || [], homeLocationId: u.homeLocationId ?? null, congregation: '',
+});
+const selfView = (u) => {
+  if (isManager(u)) return u;
+  const { notes, ...rest } = u; // notes are for key persons only
+  return rest;
+};
+const signupLocation = (l) => ({
+  id: l.id, name: l.name, congregations: l.congregations || [], openToAll: !!l.openToAll, notes: l.notes || '',
+  keyPersons: [], days: [], slots: [], closures: [],
+});
+
+export function createService(repo, { clock = () => Date.now() } = {}) {
+  const stamp = () => new Date(clock()).toISOString();
+  const getSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await repo.getSettings()) || {}) });
+  const notify = (userId, message, link = '') => repo.addNotification({ userId, text: message, link, createdAt: stamp() });
+  const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
+
+  // Removes a booking and tells whoever needs to know.
+  async function dropBooking(b, actor, reason, { users, loc }) {
+    if (!(await repo.removeBooking(b))) return;
+    const why = reason ? ` Reason: ${reason}` : '';
+    if (b.userId === actor.id) {
+      const me = users.find((u) => u.id === b.userId);
+      for (const m of managersOf(users, b.locationId).filter((u) => u.role === 'keyman' && u.id !== actor.id)) {
+        await notify(m.id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`);
+      }
+    } else {
+      await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts');
+    }
+  }
+
+  // Side effects of a status change, run after the record is saved.
+  async function afterStatusChange(user, prev, actor) {
+    if (user.status === prev) return;
+    if (user.status === 'approved') {
+      await notify(user.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}.`, 'schedule');
+    }
+    if (user.status === 'inactive' || user.status === 'declined') {
+      const now = clock();
+      for (const b of await repo.listUserBookings(user.id)) {
+        if (slotStartMs(b.date, b.slot) >= now) await repo.removeBooking(b);
+      }
+      if (user.status === 'declined') await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your key person.', 'dashboard');
+    }
+  }
+
+  function validatePerson(rec) {
+    if (!rec.firstName || !rec.lastName) return 'Enter the first and last name.';
+    if (rec.email && !EMAIL_RE.test(rec.email)) return 'E-mail address looks incorrect.';
+    if (!rec.congregation && rec.role === 'volunteer') return 'Select the congregation.';
+    return null;
+  }
+
+  function finishPerson(rec, locations) {
+    rec.name = `${rec.firstName} ${rec.lastName}`.trim();
+    delete rec.middleName;
+    rec.homeLocationId = rec.congregation
+      ? homeLocationFor(rec.congregation, locations)
+      : (rec.role === 'keyman' ? rec.locationIds?.[0] ?? null : null);
+  }
+
+  async function storePerson(rec, existing, actor) {
+    const r = await repo.putUser(rec, existing?.email || '');
+    if (!r.ok) return fail('Another person already uses this e-mail address.');
+    await afterStatusChange(rec, existing?.status, actor);
+    return { ok: true, user: rec };
+  }
+
+  const actions = {
+    // Everything the caller is allowed to see, in one response. `from` extends the booking history loaded.
+    async sync({ actor, email }, { from } = {}) {
+      const now = clock();
+      const today = todayManila(now);
+      const [settings, locations] = await Promise.all([getSettings(), repo.listLocations()]);
+      if (!actor) {
+        return {
+          ok: true, me: null, email: email || '', settings, users: [], bookings: [], notifications: [],
+          bookingsFrom: today, locations: locations.filter((l) => l.active !== false).map(signupLocation),
+        };
+      }
+      const start = isValidDate(from) ? from : `${addDaysISO(`${today.slice(0, 8)}01`, -1).slice(0, 8)}01`;
+      // Recent and future bookings come from a strongly consistent read. The per-person listing may lag a
+      // moment behind a change, so it is used only for history older than that window.
+      const inWindow = await repo.listBookings(start);
+      const older = (await repo.listUserBookings(actor.id)).filter((b) => b.date < start);
+      for (const b of inWindow) {
+        // Reminder for shifts today and tomorrow, created once per booking.
+        if (b.userId !== actor.id || b.reminded || b.date < today || b.date > addDaysISO(today, 1) || slotStartMs(b.date, b.slot) < now) continue;
+        const loc = locations.find((l) => l.id === b.locationId);
+        if (!loc) continue;
+        await notify(actor.id, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts');
+        await repo.markReminded(b);
+      }
+      const [users, notifications] = await Promise.all([repo.listUsers(), repo.listNotifications(actor.id)]);
+      // Everyone signed in gets the key persons' names and mobile numbers, so they know whom to call.
+      const withContacts = (l) => ({
+        ...l,
+        contacts: users.filter((u) => u.role === 'keyman' && u.status === 'approved' && (u.locationIds || []).includes(l.id))
+          .map((u) => ({ name: u.name, mobile: u.mobile || '' })),
+      });
+      const staff = isManager(actor);
+      const visibleLocs = staff ? locations : locations.filter((l) => l.active !== false);
+      const viewable = new Set(visibleLocs.filter((l) => staff || canVolunteerAt(actor, l, settings)).map((l) => l.id));
+      const byId = new Map();
+      for (const b of [...inWindow.filter((x) => viewable.has(x.locationId) || x.userId === actor.id), ...older]) {
+        byId.set(b.id, { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId });
+      }
+      const bookings = [...byId.values()];
+      const onShifts = new Set(bookings.map((b) => b.userId));
+      const people = [];
+      for (const u of users) {
+        if (u.id === actor.id) people.push(selfView(u));
+        else if (staff && canSeeVolunteer(actor, u, locations)) people.push(u);
+        else if (staff && u.role !== 'volunteer') people.push(staffCard(u));
+        else if (onShifts.has(u.id)) people.push(publicCard(u));
+      }
+      const readAt = actor.notifReadAt || '';
+      return {
+        ok: true, me: selfView(actor), email: actor.email || '', settings, locations: visibleLocs.map(withContacts),
+        users: people, bookings, bookingsFrom: start,
+        notifications: notifications.map((n) => ({ ...n, read: n.createdAt <= readAt })),
+      };
+    },
+
+    async book({ actor }, { locationId, date, slot, userId } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (!isValidDate(date) || !isValidSlot(slot)) return fail('That shift does not exist.');
+      const [settings, locations, user] = await Promise.all([getSettings(), repo.listLocations(), repo.getUser(String(userId || ''))]);
+      if (!user) return fail('Volunteer not found.');
+      const loc = locations.find((l) => l.id === locationId);
+      const ws = weekStartISO(date);
+      const week = await repo.listBookings(ws, addDaysISO(ws, 6));
+      const err = checkBook({
+        settings, actor, user, loc, date, slot, locations, now: clock(),
+        team: week.filter((b) => b.locationId === locationId && b.date === date && b.slot === slot),
+        userBookings: week.filter((b) => b.userId === user.id),
+      });
+      if (err) return fail(err);
+      const booking = { locationId, date, slot, userId: user.id, createdBy: actor.id, createdAt: stamp() };
+      booking.id = bookingId(booking);
+      const result = await repo.addBooking(booking, loc.capacity);
+      if (result === 'full') return fail('This shift is full.');
+      if (result === 'duplicate') return fail(`${user.name} is already on this shift.`);
+      if (actor.id !== user.id) await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts');
+      return { ok: true, booking };
+    },
+
+    async cancel({ actor }, { id, reason } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      const booking = await repo.getBooking(String(id || ''));
+      if (!booking) return fail('Booking not found.');
+      const [settings, loc, users] = await Promise.all([getSettings(), repo.getLocation(booking.locationId), repo.listUsers()]);
+      const err = checkCancel({ settings, actor, booking, now: clock() });
+      if (err) return fail(err);
+      await dropBooking(booking, actor, text(reason), { users, loc });
+      return { ok: true };
+    },
+
+    // Create or edit a person. Which fields are honoured depends on who is asking.
+    async saveUser({ actor }, { user: input } = {}) {
+      if (!actor || !input) return fail(NOT_ALLOWED);
+      const locations = await repo.listLocations();
+      const existing = input.id ? await repo.getUser(String(input.id)) : null;
+      if (input.id && !existing) return fail('Person not found.');
+      const self = existing?.id === actor.id;
+      const admin = actor.role === 'admin';
+      const manages = admin || (isManager(actor) && !self && (!existing || existing.role === 'volunteer'));
+      if (existing ? !self && !(manages && canSeeVolunteer(actor, existing, locations)) : !isManager(actor)) return fail(NOT_ALLOWED);
+
+      const rec = existing ? { ...existing } : {
+        id: randomId('u'), role: 'volunteer', status: 'approved', locationIds: [], source: 'keyman', createdAt: stamp(),
+      };
+      const allowed = [...PROFILE_FIELDS, ...(manages ? MANAGER_FIELDS : []), ...(admin ? ADMIN_FIELDS : [])];
+      for (const k of allowed) {
+        if (!(k in input)) continue;
+        const v = cleanField(k, input[k]);
+        if (k === 'status' && (!STATUSES.includes(v) || self)) continue;
+        if (k === 'role' && (!ROLES.includes(v) || self)) continue; // nobody changes their own role or status
+        rec[k] = v;
+      }
+      if (rec.locationIds?.length) rec.locationIds = rec.locationIds.filter((id) => locations.some((l) => l.id === id));
+      const err = validatePerson(rec);
+      if (err) return fail(err);
+      finishPerson(rec, locations);
+      if (!admin && !self && !canSeeVolunteer(actor, rec, locations)) {
+        return fail('That congregation belongs to a location you do not look after. Ask its key person or a coordinator.');
+      }
+      if (rec.status === 'approved' && existing?.status !== 'approved') {
+        rec.approvedBy = actor.name;
+        rec.approvedAt = stamp();
+      }
+      return storePerson(rec, existing, actor);
+    },
+
+    async setStatus({ actor }, { userId, status } = {}) {
+      if (!isManager(actor) || !STATUSES.includes(status)) return fail(NOT_ALLOWED);
+      const [locations, existing] = await Promise.all([repo.listLocations(), repo.getUser(String(userId || ''))]);
+      if (!existing) return fail('Person not found.');
+      const allowed = existing.id !== actor.id && canSeeVolunteer(actor, existing, locations) &&
+        (actor.role === 'admin' || existing.role === 'volunteer');
+      if (!allowed) return fail(NOT_ALLOWED);
+      const rec = { ...existing, status };
+      if (status === 'approved' && existing.status !== 'approved') {
+        rec.approvedBy = actor.name;
+        rec.approvedAt = stamp();
+      }
+      return storePerson(rec, existing, actor);
+    },
+
+    // Self sign-up. On the server the e-mail comes from the verified sign-in, not from the form.
+    async submitApplication({ actor, email }, { data } = {}) {
+      if (actor) return fail('You already have an account.');
+      if (!data?.privacyConsent) return fail('Please tick the data privacy consent to continue.');
+      const locations = await repo.listLocations();
+      const rec = {
+        id: randomId('u'), role: 'volunteer', status: 'pending', source: 'self', locationIds: [], createdAt: stamp(),
+        privacyConsent: true, privacyConsentAt: stamp(), email: cleanField('email', email || data.email),
+      };
+      for (const k of ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation']) rec[k] = cleanField(k, data[k]);
+      if (!rec.email) return fail('Enter your e-mail address.');
+      if (!rec.mobile) return fail('Enter your mobile number.');
+      const err = validatePerson(rec);
+      if (err) return fail(err);
+      if (await repo.getUserByEmail(rec.email)) return fail('An account with this e-mail address already exists. Please sign in instead.');
+      finishPerson(rec, locations);
+      const saved = await storePerson(rec, null, null);
+      if (!saved.ok) return saved;
+      for (const m of managersOf(await repo.listUsers(), rec.homeLocationId)) {
+        await notify(m.id, `New volunteer sign-up: ${rec.name} (${rec.congregation}) is awaiting approval.`, 'volunteers?status=pending');
+      }
+      await notify(rec.id, 'Thank you for signing up. Please add your availability in My Profile so your key person can schedule you once your account is approved.', 'profile');
+      return saved;
+    },
+
+    async removeUser({ actor }, { userId } = {}) {
+      if (actor?.role !== 'admin' || userId === actor.id) return fail(NOT_ALLOWED);
+      const user = await repo.getUser(String(userId || ''));
+      if (!user) return fail('Person not found.');
+      for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
+      await repo.deleteNotifications(user.id);
+      await repo.deleteUser(user);
+      return { ok: true };
+    },
+
+    async saveLocation({ actor }, { location: input } = {}) {
+      if (!actor || !input) return fail(NOT_ALLOWED);
+      const existing = input.id ? await repo.getLocation(String(input.id)) : null;
+      if (input.id && !existing) return fail('Location not found.');
+      const admin = actor.role === 'admin';
+      if (!admin && !(existing && canManage(actor, existing.id))) return fail(NOT_ALLOWED);
+      const slots = [...new Set(list(input.slots))].sort();
+      const rec = {
+        ...(existing || { id: randomId('loc'), closures: [], active: true }),
+        name: text(input.name), address: text(input.address), notes: text(input.notes),
+        days: [...new Set((Array.isArray(input.days) ? input.days : []).map(Number).filter((d) => d >= 0 && d <= 6))],
+        slots, capacity: int(input.capacity, 1, 10, 1), minPerShift: int(input.minPerShift, 1, 10, 1),
+        keyPersons: list(input.keyPersons), congregations: list(input.congregations), openToAll: !!input.openToAll,
+      };
+      if (admin && 'active' in input) rec.active = !!input.active;
+      if (!rec.name) return fail('Enter a name.');
+      if (!slots.length) return fail('Add at least one time slot.');
+      const bad = slots.filter((s) => !isValidSlot(s));
+      if (bad.length) return fail(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
+      if (rec.minPerShift > rec.capacity) return fail('Minimum cannot be more than the maximum.');
+      await repo.putLocation(rec);
+      return { ok: true, location: rec };
+    },
+
+    // Closing a day cancels its bookings and tells the volunteers.
+    async addClosure({ actor }, { locationId, date, reason } = {}) {
+      const loc = await repo.getLocation(String(locationId || ''));
+      if (!loc || !canManage(actor, loc.id)) return fail(NOT_ALLOWED);
+      const why = text(reason);
+      if (!isValidDate(date) || !why) return fail('Choose a date and give a reason.');
+      const [users, onDay] = await Promise.all([repo.listUsers(), repo.listBookings(date, date)]);
+      const now = clock();
+      for (const b of onDay) {
+        if (b.locationId !== loc.id || slotStartMs(b.date, b.slot) <= now) continue;
+        // Reported to the volunteer as removed by the key person, including when it is their own booking.
+        await dropBooking(b, { ...actor, id: '' }, `Location closed – ${why}`, { users, loc });
+      }
+      loc.closures = [...(loc.closures || []).filter((c) => c.date !== date), { date, reason: why }]
+        .sort((a, b) => a.date.localeCompare(b.date));
+      await repo.putLocation(loc);
+      return { ok: true };
+    },
+
+    async removeClosure({ actor }, { locationId, date } = {}) {
+      const loc = await repo.getLocation(String(locationId || ''));
+      if (!loc || !canManage(actor, loc.id)) return fail(NOT_ALLOWED);
+      loc.closures = (loc.closures || []).filter((c) => c.date !== date);
+      await repo.putLocation(loc);
+      return { ok: true };
+    },
+
+    async updateSettings({ actor }, { settings: input } = {}) {
+      if (actor?.role !== 'admin' || !input) return fail(NOT_ALLOWED);
+      const current = await getSettings();
+      await repo.putSettings({
+        selfBooking: 'selfBooking' in input ? !!input.selfBooking : current.selfBooking,
+        allowAnyLocation: 'allowAnyLocation' in input ? !!input.allowAnyLocation : current.allowAnyLocation,
+        maxShiftsPerWeek: int(input.maxShiftsPerWeek, 0, 21, current.maxShiftsPerWeek),
+        bookingWindowDays: int(input.bookingWindowDays, 1, 365, current.bookingWindowDays),
+        cancelCutoffHours: int(input.cancelCutoffHours, 0, 168, current.cancelCutoffHours),
+      });
+      return { ok: true };
+    },
+
+    async markAllRead({ actor }) {
+      if (!actor) return fail(NOT_ALLOWED);
+      await repo.putUser({ ...actor, notifReadAt: stamp() }, actor.email || '');
+      return { ok: true };
+    },
+  };
+  return actions;
+}

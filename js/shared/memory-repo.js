@@ -1,0 +1,85 @@
+// Storage interface over a plain object. Used by the browser demo (saved to localStorage), the local
+// development server and the tests. Records are copied in and out, as a real database would do.
+const copy = (v) => (v == null ? v : structuredClone(v));
+
+export function createMemoryRepo(getDb, onChange = () => {}) {
+  let seq = 0;
+  const done = (v) => {
+    onChange();
+    return v;
+  };
+  return {
+    async getSettings() { return copy(getDb().settings); },
+    async putSettings(s) { getDb().settings = copy(s); done(); },
+
+    async listLocations() { return copy(getDb().locations); },
+    async getLocation(id) { return copy(getDb().locations.find((l) => l.id === id) || null); },
+    async putLocation(loc) {
+      const db = getDb();
+      const i = db.locations.findIndex((l) => l.id === loc.id);
+      if (i >= 0) db.locations[i] = copy(loc);
+      else db.locations.push(copy(loc));
+      done();
+    },
+
+    async listUsers() { return copy(getDb().users); },
+    async getUser(id) { return copy(getDb().users.find((u) => u.id === id) || null); },
+    async getUserByEmail(email) {
+      return copy((email && getDb().users.find((u) => u.email === email)) || null);
+    },
+    // An e-mail address identifies one person.
+    async putUser(user) {
+      const db = getDb();
+      if (user.email && db.users.some((u) => u.email === user.email && u.id !== user.id)) return { ok: false };
+      const i = db.users.findIndex((u) => u.id === user.id);
+      if (i >= 0) db.users[i] = copy(user);
+      else db.users.push(copy(user));
+      return done({ ok: true });
+    },
+    async deleteUser(user) {
+      const db = getDb();
+      db.users = db.users.filter((u) => u.id !== user.id);
+      done();
+    },
+
+    async listBookings(from, to) {
+      return copy(getDb().bookings.filter((b) => b.date >= from && (!to || b.date <= to)));
+    },
+    async listUserBookings(userId) { return copy(getDb().bookings.filter((b) => b.userId === userId)); },
+    async getBooking(id) { return copy(getDb().bookings.find((b) => b.id === id) || null); },
+    async addBooking(b, capacity) {
+      const db = getDb();
+      const team = db.bookings.filter((x) => x.locationId === b.locationId && x.date === b.date && x.slot === b.slot);
+      if (team.some((x) => x.userId === b.userId)) return 'duplicate';
+      if (team.length >= capacity) return 'full';
+      db.bookings.push(copy(b));
+      return done('ok');
+    },
+    async removeBooking(b) {
+      const db = getDb();
+      const n = db.bookings.length;
+      db.bookings = db.bookings.filter((x) => x.id !== b.id);
+      return done(db.bookings.length < n);
+    },
+    async markReminded(b) {
+      const x = getDb().bookings.find((y) => y.id === b.id);
+      if (x) x.reminded = true;
+      done();
+    },
+
+    async addNotification(n) {
+      const db = getDb();
+      db.notifications.unshift({ ...n, id: `n-${Date.now().toString(36)}-${seq++}` });
+      if (db.notifications.length > 1000) db.notifications.length = 1000;
+      done();
+    },
+    async listNotifications(userId) {
+      return copy(getDb().notifications.filter((n) => n.userId === userId).slice(0, 100));
+    },
+    async deleteNotifications(userId) {
+      const db = getDb();
+      db.notifications = db.notifications.filter((n) => n.userId !== userId);
+      done();
+    },
+  };
+}

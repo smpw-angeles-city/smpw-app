@@ -1,0 +1,12 @@
+node_modules/
+backend/dist/
+backend/.data/
+# Real names and e-mail addresses used to load the live database; never committed.
+backend/seed/*.json
+!backend/seed/example.json
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars

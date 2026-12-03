@@ -1,0 +1,51 @@
+{
+  "locations": [
+    {
+      "id": "tdm",
+      "name": "Tarlac Downtown Market",
+      "keyPersons": [
+        "First Last"
+      ],
+      "congregations": [
+        "Aguso",
+        "Balete East"
+      ]
+    },
+    {
+      "id": "ncc",
+      "name": "New Clark City",
+      "keyPersons": [
+        "First Last"
+      ],
+      "congregations": [],
+      "openToAll": true,
+      "notes": "All congregations in TL3, TL4 & TL5",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "people": [
+    {
+      "firstName": "First",
+      "lastName": "Last",
+      "email": "coordinator@example.org",
+      "role": "admin"
+    },
+    {
+      "firstName": "First",
+      "lastName": "Last",
+      "email": "keyperson@example.org",
+      "role": "keyman",
+      "locationIds": [
+        "tdm"
+      ]
+    }
+  ]
+}

@@ -390,10 +390,6 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .back-link { width: 100%; }
 
 /* ---------- Directory ---------- */
-.committee { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
-.committee-group { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; }
-.committee-group h3 { color: var(--brand-700); }
-.committee-group ul { margin: 0; padding-left: 18px; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 960px) {

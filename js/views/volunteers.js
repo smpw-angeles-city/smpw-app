@@ -1,8 +1,8 @@
-import { html, openModal, toast, confirmDialog, download, toCSV, todayISO, slotStart, slotHours } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours } from '../utils.js';
 import { store } from '../store.js';
 import { navigate, refresh } from '../router.js';
 import {
-  volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf, S73_STATUS,
+  volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
 } from './forms.js';
 
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Key person', volunteer: 'Volunteer' };
@@ -19,21 +19,21 @@ export function editVolunteer(u, me, onSaved) {
   const form = modal.el.querySelector('#vol-form');
   bindVolunteerForm(form);
 
-  modal.el.querySelector('[data-save]').addEventListener('click', () => {
+  const save = modal.el.querySelector('[data-save]');
+  save.addEventListener('click', () => busy(save, async () => {
     const { data, errors } = readVolunteerForm(form, 'manage', u);
     showFormErrors(form, errors);
     if (errors.length) return;
-    const before = u?.status;
-    const saved = store.saveUser({ ...(u || { source: 'keyman' }), ...data, id: u?.id });
-    if (saved.status === 'approved' && before !== 'approved') store.setStatus(saved.id, 'approved', me);
-    else if (saved.status !== before && ['inactive', 'declined'].includes(saved.status)) store.setStatus(saved.id, saved.status, me);
+    const r = await store.saveUser({ ...data, id: u?.id });
+    if (!r.ok) return showFormErrors(form, [r.error]);
     modal.close();
-    toast(isNew ? `${saved.name} added.` : 'Changes saved.', 'success');
+    toast(isNew ? `${r.user.name} added.` : 'Changes saved.', 'success');
     onSaved?.();
-  });
+  }));
   modal.el.querySelector('[data-delete]')?.addEventListener('click', async () => {
     if (!await confirmDialog(`Permanently delete ${u.name} and all their bookings?`, { okLabel: 'Delete', danger: true })) return;
-    store.removeUser(u.id);
+    const r = await store.removeUser(u.id);
+    if (!r.ok) return toast(r.error, 'error');
     modal.close();
     toast('Volunteer deleted.', 'success');
     onSaved?.();
@@ -46,7 +46,8 @@ export function volunteersView(root, params) {
   const now = new Date();
   const monthStart = todayISO().slice(0, 8) + '01';
 
-  const list = store.volunteers()
+  const list = store.users()
+    .filter((u) => !u.limited)
     .filter((u) => store.canSeeVolunteer(me, u))
     .filter((u) => !f.status || u.status === f.status)
     .filter((u) => !f.loc || u.homeLocationId === f.loc)
@@ -91,8 +92,7 @@ export function volunteersView(root, params) {
               <td>${u.congregation || '—'}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
-                ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}
-                ${u.role === 'volunteer' && u.status !== 'approved' ? html`<small class="block">S-73: ${S73_STATUS[u.s73Status] ? u.s73Status.replace('-', ' ') : 'not stated'}</small>` : ''}</td>
+                ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
               <td><small>${availabilitySummary(u)}</small></td>
               <td class="num">${s.month}</td>
               <td class="num">${s.upcoming}</td>
@@ -117,13 +117,14 @@ export function volunteersView(root, params) {
   filters.addEventListener('submit', (e) => { e.preventDefault(); apply(); });
 
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
-  root.querySelector('#export').addEventListener('click', () => {
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Languages', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
+  root.querySelector('#export').addEventListener('click', async () => {
+    await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
       rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender,
-        u.languages, (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours]);
+        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours]);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
   });
@@ -133,13 +134,15 @@ export function volunteersView(root, params) {
     if (ed) return editVolunteer(store.user(ed.dataset.edit), me, refresh);
     const ap = t.closest('[data-approve]');
     if (ap) {
-      store.setStatus(ap.dataset.approve, 'approved', me);
-      toast(`${store.user(ap.dataset.approve).name} approved and notified.`, 'success');
+      ap.disabled = true;
+      const r = await store.setStatus(ap.dataset.approve, 'approved');
+      toast(r.ok ? `${r.user.name} approved and notified.` : r.error, r.ok ? 'success' : 'error');
       return refresh();
     }
     const de = t.closest('[data-decline]');
     if (de && await confirmDialog(`Decline the sign-up from ${store.user(de.dataset.decline).name}?`, { okLabel: 'Decline', danger: true })) {
-      store.setStatus(de.dataset.decline, 'declined', me);
+      const r = await store.setStatus(de.dataset.decline, 'declined');
+      if (!r.ok) toast(r.error, 'error');
       refresh();
     }
   });
@@ -159,12 +162,14 @@ export function profileView(root) {
     </div>`);
   const form = root.querySelector('#vol-form');
   bindVolunteerForm(form);
-  root.querySelector('#save').addEventListener('click', () => {
+  const save = root.querySelector('#save');
+  save.addEventListener('click', () => busy(save, async () => {
     const { data, errors } = readVolunteerForm(form, 'profile', me);
     showFormErrors(form, errors);
     if (errors.length) return;
-    store.saveUser({ ...me, ...data, id: me.id });
+    const r = await store.saveUser({ ...data, id: me.id });
+    if (!r.ok) return showFormErrors(form, [r.error]);
     toast('Profile saved.', 'success');
     refresh();
-  });
+  }));
 }

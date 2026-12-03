@@ -1,22 +1,15 @@
 // Volunteer forms.
-// Sign-up ('apply') asks only for name, contact, congregation and data privacy consent.
-// The S-73-E page 1 details (availability, serving as, etc.) live in the volunteer's profile.
-// Date of birth, date of baptism and the service committee's evaluation (page 2) are deliberately
-// not collected: they stay on the paper form handled by the elders and circuit overseer.
+// Sign-up ('apply') asks only for name, mobile, e-mail, congregation and data privacy consent.
+// The profile adds gender, how the person serves and their availability.
+// Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
+// and circuit overseer, and the app only records that the application was approved and when.
 import { html } from '../utils.js';
 import { store } from '../store.js';
-import { LOCATIONS } from '../seed.js';
+import { SERVING } from '../shared/rules.js';
 
-export const SERVING = ['Publisher', 'Regular pioneer', 'Special pioneer', 'Field missionary', 'Bethel family member', 'Elder', 'Ministerial servant'];
 export const AVAIL_CODES = { M: 'Morning', A: 'Afternoon', E: 'Evening', H: 'Half day', F: 'Full day', NA: 'Not available' };
 export const WEEKDAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday']];
-const MARITAL = ['Single', 'Married', 'Divorced', 'Separated', 'Widowed'];
 export const STATUS_LABEL = { approved: 'Approved', pending: 'Pending', inactive: 'Inactive', declined: 'Declined' };
-export const S73_STATUS = {
-  approved: 'My S-73 application has been approved',
-  submitted: 'I have submitted my S-73 to the elders',
-  'not-yet': 'I have not submitted an S-73 yet',
-};
 
 const sel = (cond) => (cond ? 'selected' : '');
 const chk = (cond) => (cond ? 'checked' : '');
@@ -35,11 +28,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const middleInitialOf = (u) => (u.middleInitial || u.middleName || '').trim().charAt(0).toUpperCase();
 
 function congregationSelect(value) {
-  const known = LOCATIONS.some((l) => l.congregations.includes(value));
+  const locations = store.locations();
+  const known = locations.some((l) => l.congregations.includes(value));
   return html`
     <select name="congregation" required>
       <option value="">Select congregation…</option>
-      ${LOCATIONS.filter((l) => l.congregations.length).map((l) => html`
+      ${locations.filter((l) => l.congregations.length).map((l) => html`
         <optgroup label="${l.name}">
           ${l.congregations.map((c) => html`<option ${sel(c === value)}>${c}</option>`)}
         </optgroup>`)}
@@ -51,13 +45,17 @@ function congregationSelect(value) {
 }
 
 function basicsFields(u, mode) {
-  const req = mode === 'apply' ? ' *' : '';
+  const apply = mode === 'apply';
+  const req = apply ? ' *' : '';
+  // The e-mail address is the sign-in identity: people cannot change their own, a key person can.
+  const lockEmail = mode === 'profile' || (apply && !store.demo);
+  const email = u.email || (apply && !store.demo ? store.email() : '');
   return html`
     <fieldset>
       <legend>Name</legend>
-      <div class="grid-name">
+      <div class="${apply ? 'grid-2' : 'grid-name'}">
         <label>First name *<input name="firstName" required autocomplete="given-name" value="${u.firstName || ''}"></label>
-        <label>M.I.<input name="middleInitial" maxlength="2" autocomplete="additional-name" class="mi" aria-label="Middle initial" value="${middleInitialOf(u)}"></label>
+        ${apply ? '' : html`<label>M.I.<input name="middleInitial" maxlength="2" autocomplete="additional-name" class="mi" aria-label="Middle initial" value="${middleInitialOf(u)}"></label>`}
         <label>Last name *<input name="lastName" required autocomplete="family-name" value="${u.lastName || ''}"></label>
       </div>
     </fieldset>
@@ -67,10 +65,11 @@ function basicsFields(u, mode) {
       <div class="grid-2">
         <label>Mobile number${req}
           <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="0917 123 4567" value="${u.mobile || ''}">
-          <small class="muted">Philippine mobile, e.g. 0917 123 4567 or +63 917 123 4567</small>
+          ${apply ? '' : html`<small class="muted">Philippine mobile, e.g. 0917 123 4567 or +63 917 123 4567</small>`}
         </label>
         <label>E-mail address${req}
-          <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${u.email || ''}">
+          <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${email}" ${lockEmail ? 'readonly' : ''}>
+          ${mode === 'profile' ? html`<small class="muted">Used to sign in. Ask your key person if it needs to change.</small>` : ''}
         </label>
       </div>
     </fieldset>
@@ -81,7 +80,7 @@ function basicsFields(u, mode) {
         <label>Congregation *${congregationSelect(u.congregation)}</label>
         <label class="other-cong" hidden>Congregation name *<input name="otherCongregation"></label>
       </div>
-      <p class="hint">Your congregation determines your home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>
+      ${apply ? '' : html`<p class="hint">The congregation determines the home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>`}
     </fieldset>`;
 }
 
@@ -89,46 +88,34 @@ function privacyConsentFields() {
   return html`
     <fieldset class="privacy">
       <legend>Data privacy consent</legend>
-      <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>:</p>
-      <ul class="small privacy-list">
-        <li><strong>What we collect:</strong> your name, mobile number, e-mail address and congregation, plus the S-73 details and availability you choose to add to your profile later.</li>
-        <li><strong>Why:</strong> only to schedule you for special metropolitan public witnessing and to contact you about your shifts.</li>
-        <li><strong>Who can see it:</strong> the SMPW coordinators and the key persons for your location. Your first name is shown to other volunteers on the shifts you share.</li>
-        <li><strong>How long:</strong> while you serve in SMPW. Your details are removed when you ask to stop or are no longer serving.</li>
-        <li><strong>Your rights:</strong> you may view, correct or ask for deletion of your information at any time, through My Profile or your key person.</li>
-      </ul>
+      <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, we keep your name, mobile number,
+        e-mail address, congregation and the availability you add to your profile, only to schedule you for SMPW and to contact you
+        about your shifts.</p>
+      <details class="small">
+        <summary>Who can see it, and your rights</summary>
+        <ul class="privacy-list">
+          <li><strong>Who can see it:</strong> the SMPW coordinators and the key persons for your location. Other volunteers see only your first name and last initial, on the shifts you are on.</li>
+          <li><strong>How long:</strong> while you serve in SMPW. Your details are removed when you ask to stop or are no longer serving.</li>
+          <li><strong>Your rights:</strong> you may view, correct or ask for deletion of your information at any time, through My Profile or your key person.</li>
+        </ul>
+      </details>
       <label class="inline consent"><input type="checkbox" name="privacyConsent" required>
-        I have read the above and consent to the collection and processing of my personal information for SMPW scheduling.</label>
+        I consent to the collection and processing of my personal information for SMPW scheduling.</label>
     </fieldset>`;
 }
 
-function s73Fields(u) {
+function detailFields(u) {
   const a = u.availability || {};
   const serving = u.servingAs || [];
   return html`
-    <h2 class="form-section-title">S-73 application details</h2>
-    <p class="hint">These follow page 1 of the <strong>S-73-E Application for Special Metropolitan Public Witnessing</strong>.
-      Your key person uses your availability to suggest shifts for you.</p>
-
     <fieldset>
-      <legend>S-73 status</legend>
-      <div class="radio-col">
-        ${Object.entries(S73_STATUS).map(([k, v]) => html`<label class="inline"><input type="radio" name="s73Status" value="${k}" ${chk(u.s73Status === k)}> ${v}</label>`)}
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Address &amp; other contact</legend>
+      <legend>Serving as</legend>
       <div class="grid-2">
-        <label>City / municipality<input name="city" autocomplete="address-level2" value="${u.city || ''}"></label>
-        <label>Home phone<input name="homePhone" type="tel" value="${u.homePhone || ''}"></label>
-      </div>
-      <label>Languages spoken fluently<input name="languages" placeholder="Tagalog, English, Kapampangan" value="${u.languages || ''}"></label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Personal</legend>
-      <div class="grid-3">
+        <div class="field">
+          <div class="check-grid">
+            ${SERVING.map((s) => html`<label class="inline"><input type="checkbox" name="servingAs" value="${s}" ${chk(serving.includes(s))}> ${s}</label>`)}
+          </div>
+        </div>
         <div class="field">
           <span class="field-label">Gender</span>
           <div class="radio-row">
@@ -136,46 +123,13 @@ function s73Fields(u) {
             <label class="inline"><input type="radio" name="gender" value="F" ${chk(u.gender === 'F')}> Female</label>
           </div>
         </div>
-        <label>Marital status
-          <select name="maritalStatus">
-            <option value="">—</option>
-            ${MARITAL.map((m) => html`<option ${sel(u.maritalStatus === m)}>${m}</option>`)}
-          </select>
-        </label>
-        <label>If married, name of mate<input name="mateName" value="${u.mateName || ''}"></label>
       </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Currently serving as</legend>
-      <div class="check-grid">
-        ${SERVING.map((s) => html`<label class="inline"><input type="checkbox" name="servingAs" value="${s}" ${chk(serving.includes(s))}> ${s}</label>`)}
-      </div>
-      <label>Other<input name="servingOther" value="${u.servingOther || ''}"></label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Public witnessing</legend>
-      <div class="grid-2">
-        <label>Willing and able to follow theocratic direction on public witnessing?
-          <select name="willingDirection">
-            <option ${sel(u.willingDirection !== 'No')}>Yes</option>
-            <option ${sel(u.willingDirection === 'No')}>No</option>
-          </select>
-        </label>
-        <label>Participated in SMPW before?
-          <select name="pastSMPW">
-            <option ${sel(u.pastSMPW !== 'Yes')}>No</option>
-            <option ${sel(u.pastSMPW === 'Yes')}>Yes</option>
-          </select>
-        </label>
-      </div>
-      <label>If so, in what location?<input name="pastLocation" value="${u.pastLocation || ''}"></label>
     </fieldset>
 
     <fieldset>
       <legend>Weekday availability</legend>
-      <p class="hint">M = Morning · A = Afternoon · E = Evening · H = Half day · F = Full day · NA = Not available</p>
+      <p class="hint">Your key person uses this to schedule you.
+        M = Morning · A = Afternoon · E = Evening · H = Half day · F = Full day · NA = Not available</p>
       <div class="avail-grid">
         ${WEEKDAYS.map(([k, label]) => html`
           <label>${label}
@@ -225,16 +179,16 @@ function approvalFields(u, me) {
 }
 
 /**
- * mode: 'apply'   – public sign-up: name, contact, congregation, privacy consent
- *       'profile' – signed-in user: basics plus S-73 details
- *       'manage'  – key person / coordinator: basics, S-73 details and approval
+ * mode: 'apply'   – sign-up: name, contact, congregation, privacy consent
+ *       'profile' – signed-in user: basics, serving as and availability
+ *       'manage'  – key person / coordinator: the same plus approval
  */
 export function volunteerForm(u = {}, mode = 'manage', me = null) {
   return html`
   <form id="vol-form" class="form" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
     ${basicsFields(u, mode)}
-    ${mode === 'apply' ? privacyConsentFields() : s73Fields(u)}
+    ${mode === 'apply' ? privacyConsentFields() : detailFields(u)}
     ${mode === 'manage' ? approvalFields(u, me) : ''}
     <p class="form-error" role="alert" hidden></p>
   </form>`;
@@ -254,7 +208,7 @@ export function bindVolunteerForm(form) {
     if (n) mobile.value = n;
   });
   const mi = form.querySelector('input[name=middleInitial]');
-  mi.addEventListener('input', () => {
+  mi?.addEventListener('input', () => {
     mi.value = mi.value.replace(/[^A-Za-zÑñ]/g, '').slice(0, 1).toUpperCase();
   });
 }
@@ -269,8 +223,6 @@ export function readVolunteerForm(form, mode, existing = null) {
   const data = {
     id: get('id') || undefined,
     firstName: get('firstName'),
-    middleInitial: get('middleInitial').charAt(0).toUpperCase(),
-    middleName: '',
     lastName: get('lastName'),
     mobile: mobile || rawMobile,
     email: get('email').toLowerCase(),
@@ -278,18 +230,9 @@ export function readVolunteerForm(form, mode, existing = null) {
   };
   if (mode !== 'apply') {
     Object.assign(data, {
-      s73Status: get('s73Status') || existing?.s73Status || '',
-      city: get('city'),
-      homePhone: get('homePhone'),
-      languages: get('languages'),
+      middleInitial: get('middleInitial').charAt(0).toUpperCase(),
       gender: get('gender'),
-      maritalStatus: get('maritalStatus'),
-      mateName: get('mateName'),
       servingAs: fd.getAll('servingAs'),
-      servingOther: get('servingOther'),
-      willingDirection: get('willingDirection'),
-      pastSMPW: get('pastSMPW'),
-      pastLocation: get('pastLocation'),
       availability: Object.fromEntries(WEEKDAYS.map(([k]) => [k, get(`avail_${k}`) || 'NA'])),
       weekendSat: Number(get('weekendSat')) || 0,
       weekendSun: Number(get('weekendSun')) || 0,
@@ -304,10 +247,7 @@ export function readVolunteerForm(form, mode, existing = null) {
       data.locationIds = fd.getAll('locationIds');
     }
   }
-  if (mode === 'apply') {
-    data.privacyConsent = !!fd.get('privacyConsent');
-    data.privacyConsentAt = new Date().toISOString();
-  }
+  if (mode === 'apply') data.privacyConsent = !!fd.get('privacyConsent');
 
   const errors = [];
   if (!data.firstName || !data.lastName) errors.push('Enter your first and last name.');
@@ -332,8 +272,8 @@ export function showFormErrors(form, errors) {
   if (errors.length) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-// True when the volunteer has not yet filled in the S-73 part of their profile.
-export const needsS73Details = (u) => u.role === 'volunteer' && !u.availability;
+// True when the volunteer has not yet filled in their availability.
+export const needsAvailability = (u) => u.role === 'volunteer' && !u.availability;
 
 export const availabilitySummary = (u) => (u.availability
   ? WEEKDAYS.map(([k, label]) => `${label.slice(0, 2)} ${u.availability[k] || 'NA'}`).join(' · ') +
