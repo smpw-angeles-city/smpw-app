@@ -52,23 +52,34 @@ DYNAMO_ENDPOINT=http://localhost:8001 npm test
 
 ## Deploying to AWS
 
-Not done yet. `infra/` is a Terraform configuration that has been validated but never applied. It creates:
+Deployed to the Zealient AWS account (CLI profile `zealient`, region ap-southeast-1) at https://smpw.zealient.dev. That address is temporary while the app is under construction.
 
-- An S3 bucket for the site files and a CloudFront distribution in front of it. CloudFront also forwards `/api/*` to the API, so the browser uses one address.
+The Terraform configuration is in the Zealient infrastructure repository, `zealient.infra.aws`, under `terraform/accounts/smpw`. It reads the site files and the built API function from a checkout of this repository (`app_path` in its `terraform.tfvars`). It creates:
+
+- An S3 bucket for the site files and a CloudFront distribution in front of it.
+- A certificate and DNS records for the custom domain, in a Route 53 zone in the same account.
 - A Cognito user pool for the e-mailed sign-in code, sending through Amazon SES.
-- An API Gateway HTTP API that checks the sign-in token, and one Lambda function (`backend/src/lambda.js`).
+- An API Gateway HTTP API that checks the sign-in token, and one Lambda function (`backend/src/lambda.js`). The API has its own address, `api.<domain_name>` (https://api.smpw.zealient.dev), which the site and the phone apps both call.
 - One DynamoDB table with point-in-time recovery.
 
-Steps, once an AWS account is chosen:
+To release a change:
 
-1. Copy `infra/example.tfvars` to `infra/terraform.tfvars` and fill in the sender address.
-2. `npm run build:api`, then `terraform init` and `terraform apply` in `infra/`. Terraform uploads the site and writes the live `js/config.js`.
-3. Verify the sender in SES (click the e-mailed link, or add the DNS records for a domain), and ask AWS to move SES out of its sandbox. Until then codes are delivered only to addresses verified in SES.
-4. Put the coordinators' and key persons' e-mail addresses in `backend/seed/production.json`, then `TABLE_NAME=smpw AWS_REGION=ap-southeast-1 npm run seed -- backend/seed/production.json`. At least one coordinator needs an address; they can add everyone else from the app.
+```
+npm run build:api
+cd <zealient.infra.aws>/terraform/accounts/smpw
+terraform plan -out release.tfplan
+terraform apply release.tfplan
+```
 
-Later changes are the same `npm run build:api` and `terraform apply`. Open pages pick up a new version within about five minutes.
+Terraform uploads the site and writes the live `js/config.js`. Open pages pick up a new version within about five minutes.
 
-Not yet tested against real AWS: the Cognito calls in `js/auth.js` (written from the AWS documentation), and the Terraform apply itself.
+Things to know:
+
+- Settings are in that folder's `terraform.tfvars` (not committed; `terraform.tfvars.example` shows the shape). To change the domain, edit `domain_name` there and apply: the certificates, the DNS records and the API's address are replaced.
+- The Terraform state is in the Zealient state bucket, like the other stacks in that repository.
+- The API accepts browser calls only from the site and from `https://localhost` (the Android app's pages). API Gateway does not accept the iOS app's `capacitor://localhost` as an origin, so the iOS app has to make its calls natively.
+- SES in this account is in the AWS sandbox: sign-in codes are delivered only to addresses on a domain or address verified in SES (currently `zealient.dev`). Volunteers with other addresses cannot sign in until AWS grants production access.
+- People are loaded with `AWS_PROFILE=zealient AWS_REGION=ap-southeast-1 TABLE_NAME=smpw npm run seed -- backend/seed/production.json`. It skips anyone without an e-mail address and anyone already loaded.
 
 ## Code layout
 
@@ -87,7 +98,7 @@ Not yet tested against real AWS: the Cognito calls in `js/auth.js` (written from
 - `js/views/`: one module per screen; `forms.js` holds the volunteer form, `shift.js` the shift dialog.
 - `backend/src/`: `lambda.js` (entry point), `api.js` (who is calling, which action), `dynamo-repo.js` (storage over DynamoDB; the table layout is described at the top).
 - `backend/dev-server.mjs`: the local server. `backend/scripts/seed.mjs`: loads starting data into the live table.
-- `infra/`: Terraform. `test/`: tests.
+- `test/`: tests.
 
 Roles:
 
