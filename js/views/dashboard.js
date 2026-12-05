@@ -57,18 +57,18 @@ function volunteerDashboard(me) {
   const statusCard = me.status === 'pending' ? html`
     <div class="card status-card">
       <h2>Your sign-up is awaiting approval</h2>
-      <p>A key person for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
+      <p>A Location Keyman for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
       You will get a notification when your account is approved.</p>
       <p class="muted small">Meanwhile you can look at the schedule.</p>
     </div>` : me.status !== 'approved' ? html`
-    <div class="card status-card"><h2>Your account is ${me.status}</h2><p>Please speak with your key person.</p></div>` : '';
+    <div class="card status-card"><h2>Your account is ${me.status}</h2><p>Please speak with your Location Keyman.</p></div>` : '';
 
   const home = store.location(me.homeLocationId);
   const contacts = home?.contacts?.length ? home.contacts : (home?.keyPersons || []).map((name) => ({ name, mobile: '' }));
   const detailsCard = needsAvailability(me) ? html`
     <div class="card status-card info">
       <h2>Add your availability</h2>
-      <p>Tell your key person which days and times you can serve, so they can schedule you on shifts that suit you.</p>
+      <p>Tell your Location Keyman which days and times you can serve, so they can schedule you on shifts that suit you.</p>
       <a class="btn btn-primary" href="#/profile">Complete my profile</a>
     </div>` : '';
 
@@ -86,8 +86,8 @@ function volunteerDashboard(me) {
           : html`<p class="muted">You have no upcoming shifts.</p>`}
       </section>
       ${selfBooking ? '' : html`<section class="card">
-        <div class="card-head"><h2>Your key person</h2><a href="#/directory">Directory</a></div>
-        <p class="muted">Shifts at ${home?.name || 'your location'} are arranged by your key person. Contact them to be scheduled or to change a shift.</p>
+        <div class="card-head"><h2>Your Location Keyman</h2><a href="#/directory">Directory</a></div>
+        <p class="muted">Shifts at ${home?.name || 'your location'} are arranged by your Location Keyman. Contact them to be scheduled or to change a shift.</p>
         <ul class="simple-list">
           ${contacts.map((c) => html`<li><span class="grow"><strong>${c.name}</strong></span>
             ${c.mobile ? html`<a href="tel:${c.mobile.replace(/\s/g, '')}">${c.mobile}</a>` : ''}</li>`)}

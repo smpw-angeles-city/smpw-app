@@ -3,7 +3,7 @@
 // The profile adds gender, how the person serves and their availability.
 // Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
 // and circuit overseer, and the app only records that the application was approved and when.
-import { html } from '../utils.js';
+import { html, todayISO } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING } from '../shared/rules.js';
 
@@ -47,7 +47,7 @@ function congregationSelect(value) {
 function basicsFields(u, mode) {
   const apply = mode === 'apply';
   const req = apply ? ' *' : '';
-  // The e-mail address is the sign-in identity: people cannot change their own, a key person can.
+  // The e-mail address is the sign-in identity: people cannot change their own, a Location Keyman can.
   const lockEmail = mode === 'profile' || (apply && !store.demo);
   const email = u.email || (apply && !store.demo ? store.email() : '');
   return html`
@@ -69,7 +69,7 @@ function basicsFields(u, mode) {
         </label>
         <label>E-mail address${req}
           <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${email}" ${lockEmail ? 'readonly' : ''}>
-          ${mode === 'profile' ? html`<small class="muted">Used to sign in. Ask your key person if it needs to change.</small>` : ''}
+          ${mode === 'profile' ? html`<small class="muted">Used to sign in. Ask your Location Keyman if it needs to change.</small>` : ''}
         </label>
       </div>
     </fieldset>
@@ -94,9 +94,9 @@ function privacyConsentFields() {
       <details class="small">
         <summary>Who can see it, and your rights</summary>
         <ul class="privacy-list">
-          <li><strong>Who can see it:</strong> the SMPW coordinators and the key persons for your location. Other volunteers see only your first name and last initial, on the shifts you are on.</li>
+          <li><strong>Who can see it:</strong> the SMPW coordinators and the Location Keymen for your location. Other volunteers see only your first name and last initial, on the shifts you are on.</li>
           <li><strong>How long:</strong> while you serve in SMPW. Your details are removed when you ask to stop or are no longer serving.</li>
-          <li><strong>Your rights:</strong> you may view, correct or ask for deletion of your information at any time, through My Profile or your key person.</li>
+          <li><strong>Your rights:</strong> you may view, correct or ask for deletion of your information at any time, through My Profile or your Location Keyman.</li>
         </ul>
       </details>
       <label class="inline consent"><input type="checkbox" name="privacyConsent" required>
@@ -124,11 +124,15 @@ function detailFields(u) {
           </div>
         </div>
       </div>
+      <div class="grid-2">
+        <label>Birthdate<input name="birthdate" type="date" max="${todayISO()}" value="${u.birthdate || ''}"></label>
+      </div>
+      <p class="hint">Seen only by you, your Location Keyman and the coordinators.</p>
     </fieldset>
 
     <fieldset>
       <legend>Weekday availability</legend>
-      <p class="hint">Your key person uses this to schedule you.
+      <p class="hint">Your Location Keyman uses this to schedule you.
         M = Morning · A = Afternoon · E = Evening · H = Half day · F = Full day · NA = Not available</p>
       <div class="avail-grid">
         ${WEEKDAYS.map(([k, label]) => html`
@@ -148,7 +152,7 @@ function detailFields(u) {
 function approvalFields(u, me) {
   return html`
     <fieldset>
-      <legend>Approval (key person / coordinator)</legend>
+      <legend>Approval (Location Keyman / coordinator)</legend>
       <div class="grid-2">
         <label>Status
           <select name="status">
@@ -163,25 +167,25 @@ function approvalFields(u, me) {
         <label>App role
           <select name="role">
             <option value="volunteer" ${sel((u.role || 'volunteer') === 'volunteer')}>Volunteer</option>
-            <option value="keyman" ${sel(u.role === 'keyman')}>Key person</option>
-            <option value="admin" ${sel(u.role === 'admin')}>Coordinator (admin)</option>
+            <option value="keyman" ${sel(u.role === 'keyman')}>Location Keyman</option>
+            <option value="admin" ${sel(u.role === 'admin')}>Coordinator</option>
           </select>
         </label>
         <div class="field">
-          <span class="field-label">Key person for</span>
+          <span class="field-label">Location Keyman for</span>
           <div class="check-grid">
             ${store.locations({ includeInactive: true }).map((l) => html`<label class="inline"><input type="checkbox" name="locationIds" value="${l.id}" ${chk((u.locationIds || []).includes(l.id))}> ${l.name}</label>`)}
           </div>
         </div>
       </div>` : ''}
-      <label>Notes (visible to key persons only)<textarea name="notes" rows="2">${u.notes || ''}</textarea></label>
+      <label>Notes (visible to Location Keymen only)<textarea name="notes" rows="2">${u.notes || ''}</textarea></label>
     </fieldset>`;
 }
 
 /**
  * mode: 'apply'   – sign-up: name, contact, congregation, privacy consent
  *       'profile' – signed-in user: basics, serving as and availability
- *       'manage'  – key person / coordinator: the same plus approval
+ *       'manage'  – Location Keyman / coordinator: the same plus approval
  */
 export function volunteerForm(u = {}, mode = 'manage', me = null) {
   return html`
@@ -232,6 +236,7 @@ export function readVolunteerForm(form, mode, existing = null) {
     Object.assign(data, {
       middleInitial: get('middleInitial').charAt(0).toUpperCase(),
       gender: get('gender'),
+      birthdate: get('birthdate'),
       servingAs: fd.getAll('servingAs'),
       availability: Object.fromEntries(WEEKDAYS.map(([k]) => [k, get(`avail_${k}`) || 'NA'])),
       weekendSat: Number(get('weekendSat')) || 0,

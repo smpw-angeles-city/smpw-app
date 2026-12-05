@@ -40,10 +40,10 @@ const person = (id, extra = {}) => ({
   role: 'volunteer', status: 'approved', congregation: 'Molave', homeLocationId: 'tdm', locationIds: [], notes: 'private note', ...extra,
 });
 
-async function world(makeRepo, { selfBooking = true } = {}) {
+async function world(makeRepo, { selfBooking = true, push = null } = {}) {
   const repo = await makeRepo();
   let now = NOW;
-  const svc = createService(repo, { clock: () => now });
+  const svc = createService(repo, { clock: () => now, push });
   const days = [0, 1, 2, 3, 4, 5, 6];
   const loc = (id, extra = {}) => ({ id, name: id.toUpperCase(), days, slots: ['07:00-09:00', SLOT, '10:00-12:00'], capacity: 2, minPerShift: 2, congregations: [], keyPersons: [], closures: [], active: true, ...extra });
   await repo.putSettings({ selfBooking });
@@ -74,7 +74,7 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).ok, true);
     assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).error, /already on this shift/);
     assert.match((await svc.book(await as('ana'), { ...shift, slot: '10:00-12:00', userId: 'ana' })).error, /already has a shift/);
-    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ben' })).error, /Only the key person/);
+    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ben' })).error, /Only the Location Keyman/);
     assert.match((await svc.book(await as('dan'), { ...shift, userId: 'dan' })).error, /other congregations/);
     assert.match((await svc.book(await as('pat'), { ...shift, userId: 'pat' })).error, /not yet approved/);
     assert.equal((await svc.book(await as('dan'), { ...shift, locationId: 'ncc', userId: 'dan' })).ok, true, 'open-to-all location');
@@ -92,7 +92,7 @@ for (const [name, makeRepo] of backends) {
   test(`${name}: by default only key persons schedule, and everyone gets their contact numbers`, async () => {
     const { svc, as } = await world(makeRepo, { selfBooking: false });
     const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
-    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).error, /arranged by your key person/);
+    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).error, /arranged by your Location Keyman/);
     assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
     assert.equal((await svc.book(await as('key'), { ...shift, userId: 'key' })).ok, true, 'a key person may book themselves');
     const ana = await svc.sync(await as('ana'));
@@ -229,5 +229,105 @@ for (const [name, makeRepo] of backends) {
     assert.deepEqual([saved.location.capacity, saved.location.active, saved.location.closures], [4, true, []]);
     assert.equal((await svc.saveLocation(await as('admin'), { location: { ...loc, active: false } })).location.active, false);
     assert.equal((await svc.sync(await as('ana'))).locations.some((l) => l.id === 'tdm'), false, 'inactive locations are hidden from volunteers');
+  });
+
+  test(`${name}: push notifications reach registered phones`, async () => {
+    const sent = [];
+    const TOKEN = 'a'.repeat(40);
+    const OLD = 'b'.repeat(40);
+    const push = async (tokens, message) => {
+      sent.push({ tokens: [...tokens].sort(), ...message });
+      return tokens.filter((t) => t === OLD); // Firebase reports this one as gone
+    };
+    const { svc, as, repo } = await world(makeRepo, { push });
+    assert.match((await svc.registerDevice({ actor: null, email: 'x@example.com' }, { token: TOKEN, platform: 'android' })).error, /permission/);
+    assert.match((await svc.registerDevice(await as('ana'), { token: 'short', platform: 'android' })).error, /Invalid device/);
+    assert.match((await svc.registerDevice(await as('ana'), { token: TOKEN, platform: 'windows' })).error, /Invalid device/);
+    assert.equal((await svc.registerDevice(await as('ana'), { token: TOKEN, platform: 'android' })).ok, true);
+    assert.equal((await svc.registerDevice(await as('ana'), { token: TOKEN, platform: 'android' })).ok, true, 'registering twice keeps one entry');
+    assert.equal((await svc.registerDevice(await as('ana'), { token: OLD, platform: 'ios' })).ok, true);
+    assert.equal((await repo.listDevices('ana')).length, 2);
+
+    // Assigned by the key person: both of ana's phones get the message, and the dead token is forgotten.
+    const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
+    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
+    assert.deepEqual(sent.map((m) => [m.tokens, m.link]), [[[TOKEN, OLD], 'my-shifts']]);
+    assert.match(sent[0].body, /key Santos assigned you/);
+    assert.deepEqual((await repo.listDevices('ana')).map((d) => d.token), [TOKEN]);
+
+    // Someone without a phone registered still gets the in-app notification, and nothing is pushed.
+    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ben' })).ok, true);
+    assert.equal(sent.length, 1);
+
+    // The scheduled reminder covers today and tomorrow, once per booking.
+    const tomorrow = { locationId: 'tdm', date: addDaysISO(TODAY, 1), slot: SLOT };
+    assert.equal((await svc.book(await as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
+    sent.length = 0;
+    assert.deepEqual(await svc.sendReminders(), { ok: true, sent: 1 });
+    assert.match(sent[0].body, /^Reminder: you are scheduled at/);
+    assert.deepEqual(await svc.sendReminders(), { ok: true, sent: 0 });
+    assert.equal((await svc.sync(await as('ana'))).notifications.filter((n) => /^Reminder/.test(n.text)).length, 1, 'sync does not remind again');
+
+    // A failing push service never fails the action.
+    const broken = await world(makeRepo, { push: async () => { throw new Error('offline'); } });
+    await broken.svc.registerDevice(await broken.as('ana'), { token: TOKEN, platform: 'android' });
+    assert.equal((await broken.svc.book(await broken.as('key'), { ...shift, userId: 'ana' })).ok, true);
+
+    // Signing out withdraws the phone.
+    assert.equal((await svc.unregisterDevice(await as('ana'), { token: TOKEN })).ok, true);
+    assert.equal((await repo.listDevices('ana')).length, 0);
+  });
+
+  test(`${name}: shift keyman, experiences and birthdate`, async () => {
+    const { svc, as, repo, setNow } = await world(makeRepo);
+    const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
+    for (const id of ['ana', 'ben']) assert.equal((await svc.book(await as('key'), { ...shift, userId: id })).ok, true);
+    const idOf = (u) => `${NEXT}|tdm|${SLOT}|${u}`;
+
+    // Only the Location Keyman of that location or a coordinator picks the Shift Keyman; one per duty.
+    assert.match((await svc.setShiftLead(await as('ana'), { id: idOf('ana'), lead: true })).error, /permission/);
+    assert.equal((await svc.setShiftLead(await as('key'), { id: idOf('ana'), lead: true })).ok, true);
+    assert.ok((await svc.sync(await as('ana'))).notifications.some((n) => /made you Shift Keyman/.test(n.text)));
+    assert.equal((await svc.setShiftLead(await as('admin'), { id: idOf('ben'), lead: true })).ok, true);
+    const leads = (await repo.listBookings(NEXT, NEXT)).filter((b) => b.lead).map((b) => b.userId);
+    assert.deepEqual(leads, ['ben']);
+
+    // The Shift Keyman sees the team's full names and numbers; an ordinary teammate does not.
+    const seenBy = async (who, whom) => (await svc.sync(await as(who))).users.find((u) => u.id === whom);
+    assert.deepEqual([(await seenBy('ben', 'ana')).name, (await seenBy('ben', 'ana')).mobile], ['ana Santos', '0917 000 0000']);
+    assert.equal((await seenBy('ben', 'ana')).notes, undefined, 'still not the full record');
+    assert.deepEqual([(await seenBy('ana', 'ben')).name, (await seenBy('ana', 'ben')).mobile], ['ben S.', undefined]);
+    assert.equal((await svc.sync(await as('ana'))).bookings.find((b) => b.userId === 'ben').lead, true, 'everyone sees who leads');
+
+    // A cancellation reaches the Shift Keyman as well as the Location Keyman.
+    await repo.putSettings({ selfBooking: true, cancelCutoffHours: 0 });
+    assert.equal((await svc.cancel(await as('ana'), { id: idOf('ana') })).ok, true);
+    assert.ok((await svc.sync(await as('ben'))).notifications.some((n) => /ana Santos cancelled/.test(n.text)));
+    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
+
+    // Experiences: only the person who served, only once the shift has started.
+    assert.match((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: 'x' })).error, /once the shift has started/);
+    setNow(slotStartMs(NEXT, SLOT) + 3600e3);
+    assert.match((await svc.saveExperience(await as('ben'), { id: idOf('ana'), text: 'x' })).error, /permission/);
+    assert.equal((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: '  A kind conversation.  ' })).ok, true);
+    const read = async (who) => (await svc.sync(await as(who))).bookings.find((b) => b.id === idOf('ana'))?.experience;
+    assert.equal(await read('ana'), 'A kind conversation.');
+    assert.equal(await read('ben'), 'A kind conversation.', 'the Shift Keyman of that duty');
+    assert.equal(await read('key'), 'A kind conversation.', 'the Location Keyman');
+    assert.equal(await read('admin'), 'A kind conversation.');
+    assert.equal(await read('cora'), undefined, 'not other volunteers');
+    assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /shared an experience/.test(n.text)));
+    assert.equal((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: '' })).ok, true);
+    assert.equal(await read('key'), undefined, 'an empty text removes it');
+
+    // Birthdate: saved by the volunteer, seen by their Location Keyman and coordinators, not by teammates.
+    const ana = await repo.getUser('ana');
+    assert.equal((await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '1990-05-17' } })).ok, true);
+    assert.equal((await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '2999-01-01' } })).user.birthdate, '', 'a future date is dropped');
+    await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '1990-05-17' } });
+    assert.equal((await seenBy('ana', 'ana')).birthdate, '1990-05-17');
+    assert.equal((await seenBy('key', 'ana')).birthdate, '1990-05-17');
+    assert.equal((await seenBy('admin', 'ana')).birthdate, '1990-05-17');
+    assert.equal((await seenBy('ben', 'ana')).birthdate, undefined);
   });
 }

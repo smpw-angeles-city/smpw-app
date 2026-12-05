@@ -105,7 +105,10 @@ export const store = {
     if (!(await auth.confirm(code))) return { ok: false, resent: true };
     return pull();
   },
-  logout() {
+  // Set by push.js in the phone app: withdraws this phone's push token while still signed in.
+  beforeLogout: null,
+  async logout() {
+    try { await this.beforeLogout?.(); } catch (e) { console.error(e); }
     backend.logout();
     historyFrom = null;
     return pull();
@@ -171,6 +174,8 @@ export const store = {
   },
   book: (shift) => change('book', shift),
   cancel: (id, reason = '') => change('cancel', { id, reason }),
+  setShiftLead: (id, lead) => change('setShiftLead', { id, lead }),
+  saveExperience: (id, text) => change('saveExperience', { id, text }),
 
   // ---------- Notifications ----------
   notifications() { return snap.notifications; },
@@ -178,6 +183,8 @@ export const store = {
   async markAllRead() {
     if (this.unreadCount()) await change('markAllRead');
   },
+  registerDevice: (token, platform) => backend.call('registerDevice', { token, platform }),
+  unregisterDevice: (token) => backend.call('unregisterDevice', { token }),
 
   // ---------- Demo data ----------
   exportJSON: () => backend.exportJSON(),

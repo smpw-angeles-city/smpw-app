@@ -1,5 +1,6 @@
 import { html, raw, initials, toISO, fromISO, startOfWeek } from './utils.js';
 import { store } from './store.js';
+import { startPush } from './push.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView, applyView } from './views/login.js';
 import { dashboardView } from './views/dashboard.js';
@@ -41,7 +42,7 @@ const ROUTES = {
   profile: { label: 'My Profile', icon: 'user', roles: ALL, view: profileView, pendingOk: true },
   settings: { label: 'Settings', icon: 'gear', roles: ['admin'], view: settingsView },
 };
-const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Key person', volunteer: 'Volunteer' };
+const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
 
 const allowed = (me, key) => {
   const r = ROUTES[key];
@@ -172,4 +173,5 @@ window.addEventListener('storage', (e) => {
 
 await store.init();
 startRouter(render);
+startPush();
 export { refresh };

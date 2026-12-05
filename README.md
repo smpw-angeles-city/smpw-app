@@ -81,6 +81,21 @@ Things to know:
 - SES in this account is in the AWS sandbox: sign-in codes are delivered only to addresses on a domain or address verified in SES (currently `zealient.dev`). Volunteers with other addresses cannot sign in until AWS grants production access.
 - People are loaded with `AWS_PROFILE=zealient AWS_REGION=ap-southeast-1 TABLE_NAME=smpw npm run seed -- backend/seed/production.json`. It skips anyone without an e-mail address and anyone already loaded.
 
+## Phone app (Android)
+
+The phone app is the same screens packaged with Capacitor; it always uses the live sign-in and API (`mobile/config.js`). App ID `dev.zealient.smpw`, name "SMPW Scheduler" (`capacitor.config.json`).
+
+- `npm run android:sync` copies the site into `www/` and updates the Android project in `android/`. Run it after any change to the screens.
+- Build with JDK 21 (Java 25 is too new for the Android build) and the Android SDK:
+
+```
+export JAVA_HOME="/c/Program Files/Android/openjdk/jdk-21.0.8" ANDROID_HOME="$LOCALAPPDATA/Android/Sdk"
+cd android && ./gradlew assembleDebug
+```
+
+- The debug app is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+- Not done yet: push notifications, the app icon and splash screen, a signed release build, and the iPhone app.
+
 ## Code layout
 
 - `index.html`, `css/styles.css`: entry page and styles; brand colours at the top of the stylesheet.

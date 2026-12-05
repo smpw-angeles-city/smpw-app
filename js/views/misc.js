@@ -28,9 +28,9 @@ export function directoryView(root) {
     <section class="card">
       <div class="table-scroll">
         <table class="data-table directory">
-          <thead><tr><th>Location</th><th>Key person</th><th>Contact number</th></tr></thead>
+          <thead><tr><th>Location</th><th>Location Keyman</th><th>Contact number</th></tr></thead>
           <tbody>${locs.map((l) => {
-            // Key persons with an account, else the names typed on the location.
+            // Location Keymen with an account, else the names typed on the location.
             const people = l.contacts?.length ? l.contacts : l.keyPersons.map((name) => ({ name, mobile: '' }));
             return html`<tr>
               <td><a href="#/schedule?loc=${l.id}"><strong>${l.name}</strong></a></td>
@@ -51,7 +51,7 @@ export function settingsView(root) {
       <h2>Booking rules</h2>
       <form class="form" id="rules">
         <label class="inline"><input type="checkbox" name="selfBooking" ${s.selfBooking ? 'checked' : ''}>
-          Volunteers may book open shifts themselves (otherwise only key persons and coordinators schedule)</label>
+          Volunteers may book open shifts themselves (otherwise only Location Keymen and coordinators schedule)</label>
         <p class="hint">The rules below apply only when volunteers book for themselves, except the self-cancel cut-off.</p>
         <label class="inline"><input type="checkbox" name="allowAnyLocation" ${s.allowAnyLocation ? 'checked' : ''}>
           Volunteers may book any location (otherwise only their congregation's location and New Clark City)</label>

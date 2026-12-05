@@ -8,6 +8,7 @@
 //   BOOKING       <date>#<loc>#<slot>#<userId>    a booking; gsi1pk UB#<userId> lists one person's bookings
 //   SHIFT         <date>#<loc>#<slot>             n: how many are booked, so capacity holds under concurrent bookings
 //   NOTIF#<user>  <createdAt>#<random>            a notification, expiring after 90 days
+//   DEVICE#<user> <push token>                    a phone that receives this person's push notifications
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   BatchWriteCommand, DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, TransactWriteCommand,
@@ -146,6 +147,26 @@ export function createDynamoRepo({ tableName: TableName, client }) {
         throw e;
       }
     },
+    // Changes fields of an existing booking; false when it is gone.
+    async patchBooking(b, fields) {
+      const keys = Object.keys(fields);
+      const names = { '#d': 'data' };
+      const values = {};
+      keys.forEach((k, i) => {
+        names[`#k${i}`] = k;
+        values[`:v${i}`] = fields[k];
+      });
+      try {
+        await send(UpdateCommand, {
+          Key: { pk: 'BOOKING', sk: bookingSk(b) }, UpdateExpression: `SET ${keys.map((_, i) => `#d.#k${i} = :v${i}`).join(', ')}`,
+          ConditionExpression: 'attribute_exists(pk)', ExpressionAttributeNames: names, ExpressionAttributeValues: values,
+        });
+        return true;
+      } catch (e) {
+        if (!cancelled(e)) throw e;
+        return false;
+      }
+    },
     async markReminded(b) {
       try {
         await send(UpdateCommand, {
@@ -181,5 +202,12 @@ export function createDynamoRepo({ tableName: TableName, client }) {
         }
       }
     },
+
+    async putDevice(d) { await put(`DEVICE#${d.userId}`, d.token, d); },
+    async listDevices(userId) {
+      const items = await query({ KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': `DEVICE#${userId}` } });
+      return items.map((i) => i.data);
+    },
+    async deleteDevice(userId, token) { await send(DeleteCommand, { Key: { pk: `DEVICE#${userId}`, sk: token } }); },
   };
 }

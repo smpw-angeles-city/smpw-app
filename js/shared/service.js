@@ -16,7 +16,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
-  'availability', 'weekendSat', 'weekendSun'];
+  'availability', 'weekendSat', 'weekendSun', 'birthdate'];
 const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
 const ADMIN_FIELDS = ['role', 'locationIds'];
 
@@ -32,6 +32,10 @@ function cleanField(k, v) {
   if (k === 'email') return text(v).toLowerCase();
   if (k === 'middleInitial') return text(v, 1).toUpperCase();
   if (k === 'notes') return text(v, 1000);
+  if (k === 'birthdate') {
+    const d = text(v, 10);
+    return isValidDate(d) && d >= '1900-01-01' && d <= todayManila(Date.now()) ? d : '';
+  }
   return text(v);
 }
 
@@ -45,13 +49,16 @@ const publicCard = (u) => ({
   id: u.id, limited: true, role: 'volunteer', firstName: u.firstName || u.name,
   name: u.firstName && u.lastName ? `${u.firstName} ${u.lastName.charAt(0)}.` : u.name,
 });
+// What the Shift Keyman of a duty also gets for the people on it: the full name and the mobile number.
+const withContact = (card, u) => ({ ...card, name: u.name, mobile: u.mobile || '' });
+const sameShift = (a, b) => a.locationId === b.locationId && a.date === b.date && a.slot === b.slot;
 const staffCard = (u) => ({
   id: u.id, limited: true, role: u.role, status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
   locationIds: u.locationIds || [], homeLocationId: u.homeLocationId ?? null, congregation: '',
 });
 const selfView = (u) => {
   if (isManager(u)) return u;
-  const { notes, ...rest } = u; // notes are for key persons only
+  const { notes, ...rest } = u; // notes are for Location Keymen only
   return rest;
 };
 const signupLocation = (l) => ({
@@ -59,10 +66,24 @@ const signupLocation = (l) => ({
   keyPersons: [], days: [], slots: [], closures: [],
 });
 
-export function createService(repo, { clock = () => Date.now() } = {}) {
+// `push`, when given, delivers a message to phones: push(tokens, { body, link }) resolves to the tokens that
+// no longer exist. Without it (the demo, the local server) notifications are only shown inside the app.
+export function createService(repo, { clock = () => Date.now(), push = null } = {}) {
   const stamp = () => new Date(clock()).toISOString();
   const getSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await repo.getSettings()) || {}) });
-  const notify = (userId, message, link = '') => repo.addNotification({ userId, text: message, link, createdAt: stamp() });
+  async function notify(userId, message, link = '') {
+    await repo.addNotification({ userId, text: message, link, createdAt: stamp() });
+    if (!push) return;
+    // A phone that cannot be reached must never fail the action that caused the message.
+    try {
+      const devices = await repo.listDevices(userId);
+      if (!devices.length) return;
+      const gone = await push(devices.map((d) => d.token), { body: message, link });
+      for (const token of gone || []) await repo.deleteDevice(userId, token);
+    } catch (e) {
+      console.error('push', e);
+    }
+  }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
 
   // Removes a booking and tells whoever needs to know.
@@ -71,8 +92,11 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
     const why = reason ? ` Reason: ${reason}` : '';
     if (b.userId === actor.id) {
       const me = users.find((u) => u.id === b.userId);
-      for (const m of managersOf(users, b.locationId).filter((u) => u.role === 'keyman' && u.id !== actor.id)) {
-        await notify(m.id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`);
+      const tell = new Set(managersOf(users, b.locationId).filter((u) => u.role === 'keyman').map((u) => u.id));
+      for (const x of await repo.listBookings(b.date, b.date)) if (x.lead && sameShift(x, b)) tell.add(x.userId);
+      tell.delete(actor.id);
+      for (const id of tell) {
+        await notify(id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`);
       }
     } else {
       await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts');
@@ -90,7 +114,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       for (const b of await repo.listUserBookings(user.id)) {
         if (slotStartMs(b.date, b.slot) >= now) await repo.removeBooking(b);
       }
-      if (user.status === 'declined') await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your key person.', 'dashboard');
+      if (user.status === 'declined') await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your Location Keyman.', 'dashboard');
     }
   }
 
@@ -142,7 +166,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
         await repo.markReminded(b);
       }
       const [users, notifications] = await Promise.all([repo.listUsers(), repo.listNotifications(actor.id)]);
-      // Everyone signed in gets the key persons' names and mobile numbers, so they know whom to call.
+      // Everyone signed in gets the Location Keymen' names and mobile numbers, so they know whom to call.
       const withContacts = (l) => ({
         ...l,
         contacts: users.filter((u) => u.role === 'keyman' && u.status === 'approved' && (u.locationIds || []).includes(l.id))
@@ -151,18 +175,31 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       const staff = isManager(actor);
       const visibleLocs = staff ? locations : locations.filter((l) => l.active !== false);
       const viewable = new Set(visibleLocs.filter((l) => staff || canVolunteerAt(actor, l, settings)).map((l) => l.id));
+      // Duties this person leads as Shift Keyman.
+      const led = inWindow.filter((b) => b.userId === actor.id && b.lead);
+      const leads = (b) => led.some((x) => sameShift(x, b));
       const byId = new Map();
       for (const b of [...inWindow.filter((x) => viewable.has(x.locationId) || x.userId === actor.id), ...older]) {
-        byId.set(b.id, { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId });
+        const out = { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId };
+        if (b.lead) out.lead = true;
+        // An experience is read by its writer, the duty's Shift Keyman, the Location Keyman and coordinators.
+        if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId) || leads(b))) {
+          out.experience = b.experience;
+          out.experienceAt = b.experienceAt || '';
+        }
+        byId.set(b.id, out);
       }
       const bookings = [...byId.values()];
       const onShifts = new Set(bookings.map((b) => b.userId));
+      // The Shift Keyman may call the team of a duty from the day before it until the day after.
+      const recent = addDaysISO(today, -1);
+      const callable = new Set(inWindow.filter((b) => b.date >= recent && leads(b)).map((b) => b.userId));
       const people = [];
       for (const u of users) {
         if (u.id === actor.id) people.push(selfView(u));
         else if (staff && canSeeVolunteer(actor, u, locations)) people.push(u);
-        else if (staff && u.role !== 'volunteer') people.push(staffCard(u));
-        else if (onShifts.has(u.id)) people.push(publicCard(u));
+        else if (staff && u.role !== 'volunteer') people.push(callable.has(u.id) ? withContact(staffCard(u), u) : staffCard(u));
+        else if (onShifts.has(u.id)) people.push(callable.has(u.id) ? withContact(publicCard(u), u) : publicCard(u));
       }
       const readAt = actor.notifReadAt || '';
       return {
@@ -206,6 +243,49 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       return { ok: true };
     },
 
+    // The Location Keyman or a coordinator picks one person on a duty as its Shift Keyman.
+    async setShiftLead({ actor }, { id, lead } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      const booking = await repo.getBooking(String(id || ''));
+      if (!booking) return fail('Booking not found.');
+      if (!canManage(actor, booking.locationId)) return fail(NOT_ALLOWED);
+      if (lead) {
+        for (const x of await repo.listBookings(booking.date, booking.date)) {
+          if (x.lead && x.id !== booking.id && sameShift(x, booking)) await repo.patchBooking(x, { lead: false });
+        }
+      }
+      if (!(await repo.patchBooking(booking, { lead: !!lead }))) return fail('Booking not found.');
+      if (lead && !booking.lead && booking.userId !== actor.id) {
+        const loc = await repo.getLocation(booking.locationId);
+        if (loc) await notify(booking.userId, `${actor.name} made you Shift Keyman for ${shiftText(loc, booking.date, booking.slot)}.`, 'my-shifts');
+      }
+      return { ok: true };
+    },
+
+    // A volunteer shares a notable experience from a duty they served. An empty text removes it.
+    async saveExperience({ actor }, { id, text: input } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      const booking = await repo.getBooking(String(id || ''));
+      if (!booking) return fail('Booking not found.');
+      if (booking.userId !== actor.id) return fail(NOT_ALLOWED);
+      if (slotStartMs(booking.date, booking.slot) > clock()) return fail('You can share an experience once the shift has started.');
+      const experience = text(input, 2000);
+      if (!(await repo.patchBooking(booking, { experience, experienceAt: experience ? stamp() : '' }))) return fail('Booking not found.');
+      if (experience && !booking.experience) {
+        const [loc, users, day] = await Promise.all([
+          repo.getLocation(booking.locationId), repo.listUsers(), repo.listBookings(booking.date, booking.date),
+        ]);
+        const tell = new Set(managersOf(users, booking.locationId).filter((u) => u.role === 'keyman').map((u) => u.id));
+        for (const x of day) if (x.lead && sameShift(x, booking)) tell.add(x.userId);
+        tell.delete(actor.id);
+        for (const uid of tell) {
+          await notify(uid, `${actor.name} shared an experience from ${shiftText(loc, booking.date, booking.slot)}.`,
+            `schedule?loc=${booking.locationId}&week=${weekStartISO(booking.date)}`);
+        }
+      }
+      return { ok: true };
+    },
+
     // Create or edit a person. Which fields are honoured depends on who is asking.
     async saveUser({ actor }, { user: input } = {}) {
       if (!actor || !input) return fail(NOT_ALLOWED);
@@ -233,7 +313,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       if (err) return fail(err);
       finishPerson(rec, locations);
       if (!admin && !self && !canSeeVolunteer(actor, rec, locations)) {
-        return fail('That congregation belongs to a location you do not look after. Ask its key person or a coordinator.');
+        return fail('That congregation belongs to a location you do not look after. Ask its Location Keyman or a coordinator.');
       }
       if (rec.status === 'approved' && existing?.status !== 'approved') {
         rec.approvedBy = actor.name;
@@ -278,7 +358,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       for (const m of managersOf(await repo.listUsers(), rec.homeLocationId)) {
         await notify(m.id, `New volunteer sign-up: ${rec.name} (${rec.congregation}) is awaiting approval.`, 'volunteers?status=pending');
       }
-      await notify(rec.id, 'Thank you for signing up. Please add your availability in My Profile so your key person can schedule you once your account is approved.', 'profile');
+      await notify(rec.id, 'Thank you for signing up. Please add your availability in My Profile so your Location Keyman can schedule you once your account is approved.', 'profile');
       return saved;
     },
 
@@ -288,6 +368,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       if (!user) return fail('Person not found.');
       for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
       await repo.deleteNotifications(user.id);
+      for (const d of await repo.listDevices(user.id)) await repo.deleteDevice(user.id, d.token);
       await repo.deleteUser(user);
       return { ok: true };
     },
@@ -326,7 +407,7 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       const now = clock();
       for (const b of onDay) {
         if (b.locationId !== loc.id || slotStartMs(b.date, b.slot) <= now) continue;
-        // Reported to the volunteer as removed by the key person, including when it is their own booking.
+        // Reported to the volunteer as removed by the Location Keyman, including when it is their own booking.
         await dropBooking(b, { ...actor, id: '' }, `Location closed – ${why}`, { users, loc });
       }
       loc.closures = [...(loc.closures || []).filter((c) => c.date !== date), { date, reason: why }]
@@ -360,6 +441,39 @@ export function createService(repo, { clock = () => Date.now() } = {}) {
       if (!actor) return fail(NOT_ALLOWED);
       await repo.putUser({ ...actor, notifReadAt: stamp() }, actor.email || '');
       return { ok: true };
+    },
+
+    // The phone app reports its push token after sign-in, and withdraws it at sign-out.
+    async registerDevice({ actor }, { token, platform } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (typeof token !== 'string' || token.length < 20 || token.length > 4096 || !['android', 'ios'].includes(platform)) {
+        return fail('Invalid device.');
+      }
+      await repo.putDevice({ userId: actor.id, token, platform, updatedAt: stamp() });
+      return { ok: true };
+    },
+    async unregisterDevice({ actor }, { token } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (typeof token === 'string' && token) await repo.deleteDevice(actor.id, token);
+      return { ok: true };
+    },
+
+    // Not an API action: run on a schedule. Reminds everyone with a shift today or tomorrow that has not
+    // started, once per booking (the same mark `sync` uses, so nobody is reminded twice).
+    async sendReminders() {
+      const now = clock();
+      const today = todayManila(now);
+      const locations = await repo.listLocations();
+      let sent = 0;
+      for (const b of await repo.listBookings(today, addDaysISO(today, 1))) {
+        if (b.reminded || slotStartMs(b.date, b.slot) < now) continue;
+        const loc = locations.find((l) => l.id === b.locationId);
+        if (!loc) continue;
+        await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts');
+        await repo.markReminded(b);
+        sent++;
+      }
+      return { ok: true, sent };
     },
   };
   return actions;

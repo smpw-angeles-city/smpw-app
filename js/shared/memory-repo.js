@@ -61,6 +61,14 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
       db.bookings = db.bookings.filter((x) => x.id !== b.id);
       return done(db.bookings.length < n);
     },
+    // Changes fields of an existing booking; false when it is gone.
+    async patchBooking(b, fields) {
+      const x = getDb().bookings.find((y) => y.id === b.id);
+      if (!x) return false;
+      Object.assign(x, copy(fields));
+      done();
+      return true;
+    },
     async markReminded(b) {
       const x = getDb().bookings.find((y) => y.id === b.id);
       if (x) x.reminded = true;
@@ -79,6 +87,20 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
     async deleteNotifications(userId) {
       const db = getDb();
       db.notifications = db.notifications.filter((n) => n.userId !== userId);
+      done();
+    },
+
+    // Phones that receive push notifications. Data saved before this existed has no list yet.
+    async putDevice(d) {
+      const db = getDb();
+      db.devices = (db.devices || []).filter((x) => !(x.userId === d.userId && x.token === d.token));
+      db.devices.push(copy(d));
+      done();
+    },
+    async listDevices(userId) { return copy((getDb().devices || []).filter((d) => d.userId === userId)); },
+    async deleteDevice(userId, token) {
+      const db = getDb();
+      db.devices = (db.devices || []).filter((x) => !(x.userId === userId && x.token === token));
       done();
     },
   };

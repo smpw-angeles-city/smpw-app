@@ -18,13 +18,16 @@ export function availableFor(u, date, slot) {
 }
 
 export function teamMessage(loc, date, slot) {
-  const team = store.shiftTeam(loc.id, date, slot).map((b) => store.user(b.userId)?.name).filter(Boolean);
+  const bookings = store.shiftTeam(loc.id, date, slot);
+  const team = bookings.map((b) => store.user(b.userId)?.name).filter(Boolean);
+  const lead = store.user(bookings.find((b) => b.lead)?.userId)?.name;
   return [
     `SMPW – ${loc.name}`,
     `${fmtLongDate(date)}`,
     `${slotLabel(slot)}`,
     '',
     team.length ? `Team: ${team.join(', ')}` : 'Team: (no one booked yet)',
+    ...(lead ? [`Shift Keyman: ${lead}`] : []),
     `Volunteers needed: ${Math.max(0, loc.capacity - team.length)}`,
   ].join('\n');
 }
@@ -49,6 +52,7 @@ export function openShift(locId, date, slot, onChange) {
   const selfBooking = manage || store.settings.selfBooking;
   const canSelfBook = selfBooking && !past && !mine && !full && me.status === 'approved' && store.canVolunteerAt(me, locId);
   const showContacts = manage || !!mine;
+  const shared = team.filter((b) => b.experience && b.userId !== me.id);
 
   let candidates = [];
   if (manage && !past && !full) {
@@ -78,8 +82,9 @@ export function openShift(locId, date, slot, onChange) {
         if (!u) return '';
         return html`<li>
           <span class="avatar sm">${u.name.split(' ').map((p) => p[0]).slice(0, 2).join('')}</span>
-          <span class="grow"><strong>${u.name}</strong>${u.id === me.id ? html` <span class="tag">You</span>` : ''}
+          <span class="grow"><strong>${u.name}</strong>${u.id === me.id ? html` <span class="tag">You</span>` : ''}${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}
             <small>${u.congregation || ''}${showContacts && u.mobile ? ` · ${u.mobile}` : ''}</small></span>
+          ${manage ? html`<button class="btn btn-sm" data-lead="${b.id}">${b.lead ? 'Unset Shift Keyman' : 'Make Shift Keyman'}</button>` : ''}
           ${!past && (manage || u.id === me.id) ? html`<button class="btn btn-sm btn-ghost-danger" data-remove="${b.id}">${u.id === me.id ? 'Cancel' : 'Remove'}</button>` : ''}
         </li>`;
       })}
@@ -87,7 +92,18 @@ export function openShift(locId, date, slot, onChange) {
     ${team.length < loc.minPerShift && !past ? html`<p class="warn-text">At least ${loc.minPerShift} publishers are needed for this cart.</p>` : ''}
 
     ${past ? html`<p class="muted">This shift has already started or finished.</p>` : ''}
-    ${!selfBooking && !past ? html`<p class="muted">Shifts are arranged by your key person. Contact them to be scheduled.</p>` : ''}
+    ${past && mine ? html`
+      <h3 class="section-title">Your experience</h3>
+      <label>A notable experience from this duty that you would like to share (optional)
+        <textarea id="experience" rows="4" maxlength="2000">${mine.experience || ''}</textarea></label>
+      <p class="hint">Read by your Shift Keyman, your Location Keyman and the coordinators.</p>
+      <div class="actions"><button class="btn btn-primary" data-experience>Save experience</button></div>` : ''}
+    ${shared.length ? html`
+      <h3 class="section-title">Experiences shared</h3>
+      <ul class="experience-list">
+        ${shared.map((b) => html`<li><strong>${store.user(b.userId)?.name || 'Volunteer'}</strong><p>${b.experience}</p></li>`)}
+      </ul>` : ''}
+    ${!selfBooking && !past ? html`<p class="muted">Shifts are arranged by your Location Keyman. Contact them to be scheduled.</p>` : ''}
     ${selfBooking && me.status !== 'approved' ? html`<p class="muted">Your account is awaiting approval, so you cannot book yet.</p>` : ''}
     ${selfBooking && !past && me.status === 'approved' && !store.canVolunteerAt(me, locId) ? html`<p class="muted">This location is served by its assigned congregations.</p>` : ''}
 
@@ -95,7 +111,7 @@ export function openShift(locId, date, slot, onChange) {
       <h3 class="section-title">Assign a volunteer</h3>
       <div class="assign-row">
         <select id="assign-user">
-          ${candidates.map(({ u, avail }) => html`<option value="${u.id}">${avail ? '✓ ' : ''}${u.name} – ${u.congregation || 'Key person'}</option>`)}
+          ${candidates.map(({ u, avail }) => html`<option value="${u.id}">${avail ? '✓ ' : ''}${u.name} – ${u.congregation || 'Location Keyman'}</option>`)}
         </select>
         <button class="btn btn-primary" data-assign>Assign</button>
       </div>
@@ -139,12 +155,26 @@ export function openShift(locId, date, slot, onChange) {
       const b = store.booking(t.closest('[data-remove]').dataset.remove);
       const self = b.userId === me.id;
       const ok = await confirmDialog(self
-        ? `Cancel your shift at ${loc.name} on ${fmtDate(date)}? Your key person will be notified.`
+        ? `Cancel your shift at ${loc.name} on ${fmtDate(date)}? Your Location Keyman will be notified.`
         : `Remove ${store.user(b.userId)?.name} from this shift? They will be notified.`, { okLabel: self ? 'Cancel shift' : 'Remove', danger: true });
       if (!ok) return;
       const r = await store.cancel(b.id);
       if (!r.ok) return failed(r);
       done(self ? 'Your shift was cancelled.' : 'Volunteer removed.');
+    } else if (t.closest('[data-lead]')) {
+      const btn = t.closest('[data-lead]');
+      await busy(btn, async () => {
+        const b = store.booking(btn.dataset.lead);
+        const r = await store.setShiftLead(b.id, !b.lead);
+        if (!r.ok) return failed(r);
+        done(b.lead ? 'Shift Keyman unset.' : `${store.user(b.userId)?.name} is now the Shift Keyman.`);
+      });
+    } else if (t.closest('[data-experience]')) {
+      await busy(t.closest('[data-experience]'), async () => {
+        const r = await store.saveExperience(mine.id, modal.el.querySelector('#experience').value);
+        if (!r.ok) return failed(r);
+        done('Thank you for sharing.');
+      });
     } else if (t.closest('[data-copy]')) {
       copyText(teamMessage(loc, date, slot));
     } else if (t.closest('[data-ics]')) {

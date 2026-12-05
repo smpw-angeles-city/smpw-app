@@ -1,0 +1,10 @@
+{
+  "appId": "dev.zealient.smpw",
+  "appName": "SMPW Scheduler",
+  "webDir": "www",
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

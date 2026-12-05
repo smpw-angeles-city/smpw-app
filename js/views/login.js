@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors } from './forms.js';
 import { navigate } from '../router.js';
 
-const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Key person', volunteer: 'Volunteer' };
+const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
 
 function profileButton(u) {
   const loc = u.role === 'keyman' ? store.location(u.locationIds?.[0])?.name : u.congregation;
@@ -30,7 +30,7 @@ function demoPanel() {
       </div>
       <h3>Coordinators</h3>
       <div class="profile-list">${admins.map(profileButton)}</div>
-      <h3>Key persons</h3>
+      <h3>Location Keymen</h3>
       <div class="profile-list">${keymen.map(profileButton)}</div>
       <h3>Volunteers (sample)</h3>
       <div class="profile-list">${sampleVols.map(profileButton)}${pending.map(profileButton)}</div>
@@ -76,7 +76,9 @@ function bindSignIn(root) {
   const step = (code) => {
     emailForm.hidden = code;
     codeForm.hidden = !code;
-    (code ? codeForm.elements.code : emailForm.elements.email).focus();
+    // In the phone app a field focused by script gets no on-screen keyboard, and tapping a field that is
+    // already focused may not bring it up either. Leave it unfocused there so the tap opens the keyboard.
+    if (!window.Capacitor?.isNativePlatform?.()) (code ? codeForm.elements.code : emailForm.elements.email).focus();
   };
 
   emailForm.addEventListener('submit', (e) => {
@@ -160,7 +162,7 @@ export function applyView(root) {
     <div class="card">
       <div class="notice">
         ${store.demo ? '' : html`<strong>${store.email()}</strong> is not registered yet. `}
-        Sign up with your name, mobile number and congregation. Your key person approves your account once your
+        Sign up with your name, mobile number and congregation. Your Location Keyman approves your account once your
         S-73 application has been approved.
       </div>
       ${volunteerForm({}, 'apply', me)}
@@ -187,7 +189,7 @@ export function applyView(root) {
     if (errors.length) return;
     const r = await store.submitApplication(data);
     if (!r.ok) return showFormErrors(form, [r.error]);
-    toast('Sign-up received. Your key person will review it.', 'success');
+    toast('Sign-up received. Your Location Keyman will review it.', 'success');
     navigate('dashboard');
   }));
 }

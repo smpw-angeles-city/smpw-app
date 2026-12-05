@@ -42,6 +42,7 @@ export function reportsView(root, params) {
     byCong.set(key, c);
   }
   const people = [...byPerson.values()].sort((a, b) => b.hours - a.hours);
+  const experiences = monthBookings.filter((b) => b.experience).sort((a, c) => (c.date + c.slot).localeCompare(a.date + a.slot));
   const congs = [...byCong.values()].sort((a, b) => b.hours - a.hours);
   const totals = rows.reduce((t, r) => ({ total: t.total + r.total, staffed: t.staffed + r.staffed, hours: t.hours + r.hours }), { total: 0, staffed: 0, hours: 0 });
   const monthLabel = fromISO(from).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
@@ -92,7 +93,18 @@ export function reportsView(root, params) {
           <tbody>${congs.map((c) => html`<tr><td>${c.name}</td><td class="num">${c.people.size}</td><td class="num">${c.hours}</td></tr>`)}</tbody>
         </table></div>` : html`<p class="muted">No bookings this month.</p>`}
       </section>
-    </div>`);
+    </div>
+
+    <section class="card">
+      <h2>Experiences shared</h2>
+      ${experiences.length ? html`<ul class="experience-list">
+        ${experiences.map((b) => html`<li>
+          <strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
+          <small class="muted"> · ${store.location(b.locationId)?.name} · ${fmtDate(b.date)} · ${slotLabel(b.slot)}</small>
+          <p>${b.experience}</p>
+        </li>`)}
+      </ul>` : html`<p class="muted">No experiences were shared this month.</p>`}
+    </section>`);
 
   root.querySelector('#month').addEventListener('change', (e) => e.target.value && navigate('reports', { month: e.target.value }));
   root.querySelector('#csv').addEventListener('click', () => {

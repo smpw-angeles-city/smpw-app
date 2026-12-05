@@ -22,7 +22,7 @@ function editLocation(loc, me) {
         <label>Publishers per shift (maximum)<input name="capacity" type="number" min="1" max="10" value="${l.capacity}"></label>
         <label>Minimum to staff a cart<input name="minPerShift" type="number" min="1" max="10" value="${l.minPerShift}"></label>
       </div>
-      <label>Key persons (one per line)<textarea name="keyPersons" rows="2">${l.keyPersons.join('\n')}</textarea></label>
+      <label>Location Keymen (one per line)<textarea name="keyPersons" rows="2">${l.keyPersons.join('\n')}</textarea></label>
       <label class="inline"><input type="checkbox" name="openToAll" ${l.openToAll ? 'checked' : ''}> Open to all congregations</label>
       <label>Assigned congregations (one per line)<textarea name="congregations" rows="6">${l.congregations.join('\n')}</textarea></label>
       ${me.role === 'admin' ? html`<label class="inline"><input type="checkbox" name="active" ${l.active !== false ? 'checked' : ''}> Location is active</label>` : ''}
@@ -92,7 +92,7 @@ export function locationsView(root) {
         </div>
         ${l.address ? html`<p class="muted small">${l.address}</p>` : ''}
         <dl class="facts">
-          <dt>Key person${l.keyPersons.length > 1 ? 's' : ''}</dt><dd>${l.keyPersons.join(', ') || '—'}</dd>
+          <dt>Location Keyman${l.keyPersons.length > 1 ? 's' : ''}</dt><dd>${l.keyPersons.join(', ') || '—'}</dd>
           <dt>Days</dt><dd>${WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
           <dt>Time slots</dt><dd>${l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
           <dt>Per shift</dt><dd>${l.minPerShift}–${l.capacity} publishers</dd>

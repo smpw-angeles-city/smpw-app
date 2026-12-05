@@ -2,7 +2,7 @@
 import { addDaysISO, dayOfWeek, fmtDate, slotLabel, slotStartMs, slotsOverlap, todayManila, weekStartISO } from './dates.js';
 
 export const DEFAULT_SETTINGS = {
-  selfBooking: false, // off: only key persons and coordinators put people on shifts
+  selfBooking: false, // off: only Location Keymen and coordinators put people on shifts
   allowAnyLocation: false, // volunteers may only self-book their home location and open-to-all locations
   maxShiftsPerWeek: 4, // per volunteer, self-booking only (0 = no limit)
   bookingWindowDays: 60,
@@ -21,8 +21,8 @@ export const canManage = (u, locId) =>
 export const canVolunteerAt = (user, loc, settings) =>
   !!user && !!loc && (!!loc.openToAll || user.homeLocationId === loc.id || !!settings.allowAnyLocation || user.role !== 'volunteer');
 
-// People whose full record a manager may see: coordinators see all; key persons see their locations'
-// congregations, and key persons of an open-to-all location see everyone.
+// People whose full record a manager may see: coordinators see all; Location Keymen see their locations'
+// congregations, and Location Keymen of an open-to-all location see everyone.
 export const canSeeVolunteer = (me, u, locations) => {
   if (!me) return false;
   if (me.role === 'admin' || me.id === u.id) return true;
@@ -46,8 +46,8 @@ export function checkBook({ settings, actor, user, loc, date, slot, team, userBo
   const manage = canManage(actor, loc?.id);
   if (!loc || loc.active === false) return 'This location is not active.';
   if (user.status !== 'approved') return `${user.name} is not yet approved for SMPW.`;
-  if (!self && !manage) return 'Only the key person for this location can assign others.';
-  if (self && !manage && !settings.selfBooking) return 'Shifts are arranged by your key person. Please contact them to be scheduled.';
+  if (!self && !manage) return 'Only the Location Keyman for this location can assign others.';
+  if (self && !manage && !settings.selfBooking) return 'Shifts are arranged by your Location Keyman. Please contact them to be scheduled.';
   if (self && !manage && !canVolunteerAt(user, loc, settings)) return 'This location is assigned to other congregations.';
   if (!loc.days.includes(dayOfWeek(date))) return 'This location is not scheduled on that day.';
   if (!loc.slots.includes(slot)) return 'That time slot does not exist.';
@@ -81,7 +81,7 @@ export function checkCancel({ settings, actor, booking, now }) {
   if (start <= now) return 'This shift has already started.';
   const cutoff = settings.cancelCutoffHours;
   if (self && !manage && start - now < cutoff * 3600e3) {
-    return `Shifts starting within ${cutoff} hours cannot be cancelled online. Please contact your key person.`;
+    return `Shifts starting within ${cutoff} hours cannot be cancelled online. Please contact your Location Keyman.`;
   }
   return null;
 }

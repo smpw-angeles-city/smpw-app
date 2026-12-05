@@ -4,3 +4,6 @@ backend/.data/
 # Real names and e-mail addresses used to load the live database; never committed.
 backend/seed/*.json
 !backend/seed/example.json
+# The phone app's copy of the site, rebuilt by npm run build:www
+www/
+android/app/google-services.json

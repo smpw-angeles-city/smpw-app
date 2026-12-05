@@ -60,7 +60,7 @@ export function scheduleView(root, params) {
     <div class="loc-banner">
       <div>
         <strong>${loc.name}</strong>
-        <span class="muted"> · Key person${loc.keyPersons.length > 1 ? 's' : ''}: ${loc.keyPersons.join(' & ')}</span>
+        <span class="muted"> · Location Keyman${loc.keyPersons.length > 1 ? 's' : ''}: ${loc.keyPersons.join(' & ')}</span>
         ${loc.notes ? html`<div class="muted small">${loc.notes}</div>` : ''}
       </div>
       <div class="legend">
@@ -85,7 +85,7 @@ export function scheduleView(root, params) {
       </table>
     </div>
     <p class="hint">${manage ? 'Tap a shift to assign or remove volunteers, or to share the team list.'
-      : store.settings.selfBooking ? 'Tap a shift with open places to book it.' : 'Your key person arranges the schedule. Tap a shift to see who is on it.'}
+      : store.settings.selfBooking ? 'Tap a shift with open places to book it.' : 'Your Location Keyman arranges the schedule. Tap a shift to see who is on it.'}
       Each shift needs ${loc.minPerShift}–${loc.capacity} publishers.</p>`);
 
   root.querySelector('#loc').addEventListener('change', (e) => navigate('schedule', { loc: e.target.value, week: weekIso }));

@@ -19,11 +19,13 @@ export function myShiftsView(root) {
       <li class="shift-row${isPast ? ' is-past' : ''}">
         <div class="date-badge"><span>${fmtDate(b.date, { month: 'short' })}</span><strong>${fromISO(b.date).getDate()}</strong></div>
         <div class="grow">
-          <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>
+          <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}
           <small>${loc?.name}</small>
           <small>${team.length ? `With ${team.join(', ')}` : 'No partner booked yet'}</small>
         </div>
-        ${isPast ? '' : html`<div class="row-actions">
+        ${isPast ? html`<div class="row-actions">
+          <button class="btn btn-sm" data-open="${b.id}">${b.experience ? 'Edit experience' : 'Share an experience'}</button>
+        </div>` : html`<div class="row-actions">
           <button class="btn btn-sm" data-open="${b.id}">Details</button>
           <button class="btn btn-sm" data-ics="${b.id}">Calendar</button>
           <a class="btn btn-sm" target="_blank" rel="noopener" href="${whatsappLink(teamMessage(loc, b.date, b.slot))}">Share</a>

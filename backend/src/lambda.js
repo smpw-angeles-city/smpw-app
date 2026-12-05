@@ -1,9 +1,20 @@
-// AWS Lambda entry point behind API Gateway (HTTP API, payload format 2.0, Cognito JWT authorizer).
-// API Gateway has already verified the token's signature, issuer, audience and expiry.
+// AWS Lambda entry point. Two callers:
+// - API Gateway (HTTP API, payload format 2.0, Cognito JWT authorizer), which has already verified the
+//   token's signature, issuer, audience and expiry;
+// - the reminder schedule, which sends { task: 'reminders' }.
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import { createService } from '../../js/shared/service.js';
 import { createApi } from './api.js';
 import { createDynamoRepo } from './dynamo-repo.js';
+import { createFcm } from './fcm.js';
 
-const handle = createApi(createDynamoRepo({ tableName: process.env.TABLE_NAME }));
+const repo = createDynamoRepo({ tableName: process.env.TABLE_NAME });
+// Push is on only when the Firebase key's parameter is configured; the key itself is read on first use.
+const push = process.env.FCM_KEY_PARAMETER
+  ? createFcm(async () => JSON.parse((await new SSMClient({}).send(
+    new GetParameterCommand({ Name: process.env.FCM_KEY_PARAMETER, WithDecryption: true }))).Parameter.Value))
+  : null;
+const handle = createApi(repo, { push });
 
 const reply = (status, body) => ({
   statusCode: status,
@@ -12,6 +23,8 @@ const reply = (status, body) => ({
 });
 
 export async function handler(event) {
+  if (event.task === 'reminders') return createService(repo, { push }).sendReminders();
+
   const claims = event.requestContext?.authorizer?.jwt?.claims || {};
   // Only an ID token carries the e-mail address, and only a confirmed address identifies a person.
   const verified = claims.token_use === 'id' && String(claims.email_verified) === 'true';
