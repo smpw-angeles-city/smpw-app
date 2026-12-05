@@ -5,7 +5,7 @@
 import { config } from './config.js';
 import * as auth from './auth.js';
 import * as rules from './shared/rules.js';
-import { addDaysISO, dayOfWeek } from './shared/dates.js';
+import { addDaysISO } from './shared/dates.js';
 
 const demo = config.mode !== 'api';
 const listeners = new Set();
@@ -129,6 +129,8 @@ export const store = {
   removeLocation: (locationId) => change('removeLocation', { locationId }),
   addClosure: (locationId, date, reason) => change('addClosure', { locationId, date, reason }),
   removeClosure: (locationId, date) => change('removeClosure', { locationId, date }),
+  addEvent: (locationId, event) => change('addEvent', { locationId, ...event }),
+  removeEvent: (locationId, date) => change('removeEvent', { locationId, date }),
   closureOn(locId, date) {
     return this.location(locId)?.closures?.find((c) => c.date === date) || null;
   },
@@ -157,12 +159,15 @@ export const store = {
   bookingsBetween(fromIso, toIso, locId) {
     return snap.bookings.filter((b) => b.date >= fromIso && b.date <= toIso && (!locId || b.locationId === locId));
   },
-  // Every scheduled shift instance for a location between two dates (inclusive).
+  // Team size for a location on a date (null when it has no shifts that day).
+  needsOn(loc, date) { return rules.shiftNeeds(loc, date); },
+  // Every scheduled shift instance for a location between two dates (inclusive), with its team size.
   shiftsBetween(loc, fromIso, toIso) {
     const out = [];
     for (let date = fromIso; date <= toIso; date = addDaysISO(date, 1)) {
-      if (!loc.days.includes(dayOfWeek(date)) || this.closureOn(loc.id, date)) continue;
-      for (const slot of loc.slots) out.push({ locationId: loc.id, date, slot });
+      const need = rules.shiftNeeds(loc, date);
+      if (!need || this.closureOn(loc.id, date)) continue;
+      for (const slot of loc.slots) out.push({ locationId: loc.id, date, slot, ...need });
     }
     return out;
   },
@@ -176,7 +181,7 @@ export const store = {
   book: (shift) => change('book', shift),
   cancel: (id, reason = '') => change('cancel', { id, reason }),
   setShiftLead: (id, lead) => change('setShiftLead', { id, lead }),
-  saveExperience: (id, text) => change('saveExperience', { id, text }),
+  saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
 
   // ---------- Notifications ----------
   notifications() { return snap.notifications; },

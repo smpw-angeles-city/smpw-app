@@ -1,6 +1,7 @@
 import { html, toISO, fromISO, slotHours, slotLabel, slotStart, download, toCSV, fmtDate } from '../utils.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
+import { REPORT_LABEL } from '../shared/rules.js';
 
 export function reportsView(root, params) {
   const me = store.current();
@@ -16,7 +17,7 @@ export function reportsView(root, params) {
     let staffed = 0; let partial = 0; let empty = 0; let hours = 0; let bookings = 0;
     for (const s of shifts) {
       const n = store.shiftTeam(loc.id, s.date, s.slot).length;
-      if (n >= loc.minPerShift) staffed++;
+      if (n >= s.minPerShift) staffed++;
       else if (n) partial++;
       else empty++;
       bookings += n;
@@ -42,7 +43,10 @@ export function reportsView(root, params) {
     byCong.set(key, c);
   }
   const people = [...byPerson.values()].sort((a, b) => b.hours - a.hours);
-  const experiences = monthBookings.filter((b) => b.experience).sort((a, c) => (c.date + c.slot).localeCompare(a.date + a.slot));
+  // Incidents first, then concerns, then experiences; newest first within each.
+  const rank = { incident: 0, concern: 1, experience: 2 };
+  const experiences = monthBookings.filter((b) => b.experience).sort((a, c) =>
+    (rank[a.experienceKind] ?? 2) - (rank[c.experienceKind] ?? 2) || (c.date + c.slot).localeCompare(a.date + a.slot));
   const congs = [...byCong.values()].sort((a, b) => b.hours - a.hours);
   const totals = rows.reduce((t, r) => ({ total: t.total + r.total, staffed: t.staffed + r.staffed, hours: t.hours + r.hours }), { total: 0, staffed: 0, hours: 0 });
   const monthLabel = fromISO(from).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
@@ -96,14 +100,15 @@ export function reportsView(root, params) {
     </div>
 
     <section class="card">
-      <h2>Experiences shared</h2>
+      <h2>Duty reports</h2>
       ${experiences.length ? html`<ul class="experience-list">
         ${experiences.map((b) => html`<li>
+          <span class="tag tag-${b.experienceKind || 'experience'}">${REPORT_LABEL[b.experienceKind] || REPORT_LABEL.experience}</span>
           <strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
           <small class="muted"> · ${store.location(b.locationId)?.name} · ${fmtDate(b.date)} · ${slotLabel(b.slot)}</small>
           <p>${b.experience}</p>
         </li>`)}
-      </ul>` : html`<p class="muted">No experiences were shared this month.</p>`}
+      </ul>` : html`<p class="muted">No reports were written this month.</p>`}
     </section>`);
 
   root.querySelector('#month').addEventListener('change', (e) => e.target.value && navigate('reports', { month: e.target.value }));

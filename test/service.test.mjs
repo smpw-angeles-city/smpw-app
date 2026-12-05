@@ -355,4 +355,53 @@ for (const [name, makeRepo] of backends) {
     assert.equal(added.ok, true);
     assert.equal((await svc.sync(await as('admin'))).locations.length, 3);
   });
+
+  test(`${name}: special event locations and report categories`, async () => {
+    const { svc, as, repo, setNow } = await world(makeRepo);
+    const made = await svc.saveLocation(await as('admin'), { location: { name: 'New Clark City', special: true, openToAll: true, days: [], slots: [SLOT], capacity: 1, minPerShift: 1 } });
+    assert.equal(made.ok, true);
+    const id = made.location.id;
+    const shift = { locationId: id, date: NEXT, slot: SLOT };
+
+    // No shifts until a date is added; the team size belongs to the date.
+    assert.match((await svc.book(await as('admin'), { ...shift, userId: 'ana' })).error, /not scheduled on that day/);
+    assert.match((await svc.addEvent(await as('ana'), { locationId: id, date: NEXT, capacity: 2 })).error, /permission/);
+    assert.match((await svc.addEvent(await as('admin'), { locationId: 'tdm', date: NEXT, capacity: 2 })).error, /special event/);
+    assert.equal((await svc.addEvent(await as('admin'), { locationId: id, date: NEXT, capacity: 2, minPerShift: 5 })).ok, true);
+    assert.deepEqual((await repo.getLocation(id)).events, [{ date: NEXT, capacity: 2, minPerShift: 2 }]);
+    for (const u of ['ana', 'ben']) assert.equal((await svc.book(await as('admin'), { ...shift, userId: u })).ok, true);
+    assert.match((await svc.book(await as('admin'), { ...shift, userId: 'cora' })).error, /full/);
+    // A bigger team for the same date, by adding it again.
+    assert.equal((await svc.addEvent(await as('admin'), { locationId: id, date: NEXT, capacity: 40, minPerShift: 10 })).ok, true);
+    assert.equal((await svc.book(await as('admin'), { ...shift, userId: 'cora' })).ok, true);
+    assert.match((await svc.book(await as('admin'), { ...shift, date: addDaysISO(NEXT, 1), userId: 'dan' })).error, /not scheduled on that day/);
+    // Editing the location keeps its dates.
+    assert.equal((await svc.saveLocation(await as('admin'), { location: { ...(await repo.getLocation(id)), notes: 'Gate 2' } })).location.events.length, 1);
+
+    // Reports by category; an incident reaches the coordinators.
+    setNow(slotStartMs(NEXT, SLOT) + 3600e3);
+    const bid = (u) => `${NEXT}|${id}|${SLOT}|${u}`;
+    const adminNotes = async () => (await svc.sync(await as('admin'))).notifications.map((n) => n.text).join(' | ');
+    assert.equal((await svc.saveExperience(await as('ana'), { id: bid('ana'), text: 'A good talk.', kind: 'experience' })).ok, true);
+    assert.equal((await svc.saveExperience(await as('ben'), { id: bid('ben'), text: 'The cart wheel is loose.', kind: 'concern' })).ok, true);
+    assert.doesNotMatch(await adminNotes(), /ana Santos|ben Santos/, 'coordinators are not notified of experiences or concerns');
+    assert.equal((await svc.saveExperience(await as('cora'), { id: bid('cora'), text: 'Someone pushed the cart over.', kind: 'incident' })).ok, true);
+    assert.match(await adminNotes(), /cora Santos reported an INCIDENT/);
+    // Changing an existing report to an incident tells them too, once.
+    assert.equal((await svc.saveExperience(await as('ben'), { id: bid('ben'), text: 'The wheel came off.', kind: 'incident' })).ok, true);
+    assert.equal((await svc.saveExperience(await as('ben'), { id: bid('ben'), text: 'The wheel came off again.', kind: 'incident' })).ok, true);
+    assert.equal((await adminNotes()).match(/ben Santos reported an INCIDENT/g).length, 1);
+    const seen = (await svc.sync(await as('admin'))).bookings.filter((b) => b.experience).map((b) => [b.userId, b.experienceKind]).sort();
+    assert.deepEqual(seen, [['ana', 'experience'], ['ben', 'incident'], ['cora', 'incident']]);
+    assert.equal((await svc.saveExperience(await as('ana'), { id: bid('ana'), text: 'x', kind: 'nonsense' })).ok, true);
+    assert.equal((await repo.getBooking(bid('ana'))).experienceKind, 'experience');
+
+    // Removing an event date cancels what is still to come on it.
+    const later = addDaysISO(NEXT, 7);
+    await svc.addEvent(await as('admin'), { locationId: id, date: later, capacity: 3 });
+    await svc.book(await as('admin'), { locationId: id, date: later, slot: SLOT, userId: 'dan' });
+    assert.equal((await svc.removeEvent(await as('admin'), { locationId: id, date: later })).ok, true);
+    assert.equal((await repo.listBookings(later, later)).length, 0);
+    assert.ok((await svc.sync(await as('dan'))).notifications.some((n) => /Event date removed/.test(n.text)));
+  });
 }

@@ -4,8 +4,8 @@
 // when they have no record yet. Permissions are checked here, never in the views.
 import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
 import {
-  DEFAULT_SETTINGS, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  homeLocationFor, isManager, shiftText,
+  DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
+  homeLocationFor, isManager, shiftNeeds, shiftText,
 } from './rules.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -188,6 +188,7 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId) || leads(b))) {
           out.experience = b.experience;
           out.experienceAt = b.experienceAt || '';
+          out.experienceKind = REPORT_KINDS.includes(b.experienceKind) ? b.experienceKind : 'experience';
         }
         byId.set(b.id, out);
       }
@@ -227,7 +228,7 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       if (err) return fail(err);
       const booking = { locationId, date, slot, userId: user.id, createdBy: actor.id, createdAt: stamp() };
       booking.id = bookingId(booking);
-      const result = await repo.addBooking(booking, loc.capacity);
+      const result = await repo.addBooking(booking, shiftNeeds(loc, date).capacity);
       if (result === 'full') return fail('This shift is full.');
       if (result === 'duplicate') return fail(`${user.name} is already on this shift.`);
       if (actor.id !== user.id) await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts');
@@ -264,24 +265,31 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       return { ok: true };
     },
 
-    // A volunteer shares a notable experience from a duty they served. An empty text removes it.
-    async saveExperience({ actor }, { id, text: input } = {}) {
+    // A volunteer's report on a duty they served: a notable experience, an incident or a concern.
+    // An empty text removes it. An incident is also sent to every coordinator.
+    async saveExperience({ actor }, { id, text: input, kind: kindInput } = {}) {
       if (!actor) return fail(NOT_ALLOWED);
       const booking = await repo.getBooking(String(id || ''));
       if (!booking) return fail('Booking not found.');
       if (booking.userId !== actor.id) return fail(NOT_ALLOWED);
-      if (slotStartMs(booking.date, booking.slot) > clock()) return fail('You can share an experience once the shift has started.');
+      if (slotStartMs(booking.date, booking.slot) > clock()) return fail('You can write a report once the shift has started.');
       const experience = text(input, 2000);
-      if (!(await repo.patchBooking(booking, { experience, experienceAt: experience ? stamp() : '' }))) return fail('Booking not found.');
-      if (experience && !booking.experience) {
+      const kind = REPORT_KINDS.includes(kindInput) ? kindInput : 'experience';
+      const saved = await repo.patchBooking(booking, { experience, experienceKind: kind, experienceAt: experience ? stamp() : '' });
+      if (!saved) return fail('Booking not found.');
+      const before = booking.experience ? (booking.experienceKind || 'experience') : '';
+      // Tell people once per report, and again if it becomes an incident.
+      if (experience && (!before || (kind === 'incident' && before !== 'incident'))) {
         const [loc, users, day] = await Promise.all([
           repo.getLocation(booking.locationId), repo.listUsers(), repo.listBookings(booking.date, booking.date),
         ]);
-        const tell = new Set(managersOf(users, booking.locationId).filter((u) => u.role === 'keyman').map((u) => u.id));
+        const tell = new Set(managersOf(users, booking.locationId)
+          .filter((u) => u.status === 'approved' && (u.role === 'keyman' || kind === 'incident')).map((u) => u.id));
         for (const x of day) if (x.lead && sameShift(x, booking)) tell.add(x.userId);
         tell.delete(actor.id);
+        const what = { experience: 'shared an experience from', incident: 'reported an INCIDENT at', concern: 'raised a concern about' }[kind];
         for (const uid of tell) {
-          await notify(uid, `${actor.name} shared an experience from ${shiftText(loc, booking.date, booking.slot)}.`,
+          await notify(uid, `${actor.name} ${what} ${shiftText(loc, booking.date, booking.slot)}.`,
             `schedule?loc=${booking.locationId}&week=${weekStartISO(booking.date)}`);
         }
       }
@@ -388,7 +396,9 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         days: [...new Set((Array.isArray(input.days) ? input.days : []).map(Number).filter((d) => d >= 0 && d <= 6))],
         slots, capacity: int(input.capacity, 1, 10, 1), minPerShift: int(input.minPerShift, 1, 10, 1),
         keyPersons: list(input.keyPersons), congregations: list(input.congregations), openToAll: !!input.openToAll,
+        special: !!input.special,
       };
+      rec.events = existing?.events || [];
       if (admin && 'active' in input) rec.active = !!input.active;
       if (!rec.name) return fail('Enter a name.');
       if (!slots.length) return fail('Add at least one time slot.');
@@ -419,6 +429,36 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         finishPerson(rec, locations);
         await repo.putUser(rec, u.email || '');
       }
+      return { ok: true };
+    },
+
+    // A special event's dates. Each date has its own team size; adding a date again changes it.
+    async addEvent({ actor }, { locationId, date, capacity, minPerShift } = {}) {
+      const loc = await repo.getLocation(String(locationId || ''));
+      if (!loc || !canManage(actor, loc.id)) return fail(NOT_ALLOWED);
+      if (!loc.special) return fail('Only a special event location has event dates.');
+      if (!isValidDate(date)) return fail('Choose a date.');
+      const cap = int(capacity, 1, 300, 0);
+      if (!cap) return fail('Enter how many volunteers are needed.');
+      const event = { date, capacity: cap, minPerShift: Math.min(int(minPerShift, 1, 300, 1), cap) };
+      loc.events = [...(loc.events || []).filter((e) => e.date !== date), event].sort((a, b) => a.date.localeCompare(b.date));
+      await repo.putLocation(loc);
+      return { ok: true };
+    },
+
+    // Taking a date off a special event cancels its bookings and tells the volunteers.
+    async removeEvent({ actor }, { locationId, date } = {}) {
+      const loc = await repo.getLocation(String(locationId || ''));
+      if (!loc || !canManage(actor, loc.id)) return fail(NOT_ALLOWED);
+      if (!(loc.events || []).some((e) => e.date === date)) return { ok: true };
+      const [users, onDay] = await Promise.all([repo.listUsers(), repo.listBookings(date, date)]);
+      const now = clock();
+      for (const b of onDay) {
+        if (b.locationId !== loc.id || slotStartMs(b.date, b.slot) <= now) continue;
+        await dropBooking(b, { ...actor, id: '' }, 'Event date removed', { users, loc });
+      }
+      loc.events = loc.events.filter((e) => e.date !== date);
+      await repo.putLocation(loc);
       return { ok: true };
     },
 

@@ -14,31 +14,35 @@ export function scheduleView(root, params) {
   }
   const preferred = me.role === 'keyman' ? me.locationIds?.[0] : me.homeLocationId;
   const loc = locs.find((l) => l.id === params.loc) || locs.find((l) => l.id === preferred) || locs[0];
-  const week = startOfWeek(params.week ? fromISO(params.week) : new Date());
+  const t = todayISO();
+  // A special event has shifts only on its dates: open on the week of the next one.
+  const eventDates = loc.special ? (loc.events || []).map((e) => e.date) : [];
+  const nextEvent = eventDates.find((d) => d >= t);
+  const week = startOfWeek(params.week ? fromISO(params.week) : nextEvent ? fromISO(nextEvent) : new Date());
   const days = [...Array(7)].map((_, i) => addDays(week, i));
   const weekIso = toISO(week);
   const manage = store.canManage(me, loc.id);
   const now = new Date();
-  const t = todayISO();
 
   const cell = (d, slot) => {
     const date = toISO(d);
-    if (!loc.days.includes(d.getDay())) return html`<td class="cell cell-off"><span>—</span></td>`;
+    const need = store.needsOn(loc, date);
+    if (!need) return html`<td class="cell cell-off"><span>—</span></td>`;
     const closure = store.closureOn(loc.id, date);
     if (closure) return html`<td class="cell cell-closed" title="${closure.reason}"><span>Closed</span><small>${closure.reason}</small></td>`;
     const team = store.shiftTeam(loc.id, date, slot);
     const past = slotStart(date, slot) <= now;
     const mine = team.some((b) => b.userId === me.id);
-    const state = team.length >= loc.capacity ? 'full' : team.length >= loc.minPerShift ? 'ok' : team.length ? 'low' : 'empty';
+    const state = team.length >= need.capacity ? 'full' : team.length >= need.minPerShift ? 'ok' : team.length ? 'low' : 'empty';
     return html`
       <td class="cell cell-${state}${past ? ' cell-past' : ''}${mine ? ' cell-mine' : ''}">
-        <button data-date="${date}" data-slot="${slot}" aria-label="${fmtDate(date)} ${slotLabel(slot)}: ${team.length} of ${loc.capacity} booked">
-          <span class="cell-count">${team.length}/${loc.capacity}</span>
+        <button data-date="${date}" data-slot="${slot}" aria-label="${fmtDate(date)} ${slotLabel(slot)}: ${team.length} of ${need.capacity} booked">
+          <span class="cell-count">${team.length}/${need.capacity}</span>
           <span class="cell-names">${team.map((b) => {
             const u = store.user(b.userId);
             return u ? html`<span class="chip${u.id === me.id ? ' chip-me' : ''}">${u.firstName || u.name}</span>` : '';
           })}</span>
-          ${!past && team.length < loc.capacity ? html`<span class="cell-open">${loc.capacity - team.length} open</span>` : ''}
+          ${!past && team.length < need.capacity ? html`<span class="cell-open">${need.capacity - team.length} open</span>` : ''}
         </button>
       </td>`;
   };
@@ -62,10 +66,13 @@ export function scheduleView(root, params) {
         <strong>${loc.name}</strong>
         <span class="muted"> · Location Keyman${loc.keyPersons.length > 1 ? 's' : ''}: ${loc.keyPersons.join(' & ')}</span>
         ${loc.notes ? html`<div class="muted small">${loc.notes}</div>` : ''}
+        ${loc.special ? html`<div class="small">Special event · ${eventDates.filter((d) => d >= t).length
+          ? html`dates: ${eventDates.filter((d) => d >= t).slice(0, 6).map((d) => html`<a class="chip" href="#/schedule?loc=${loc.id}&week=${d}">${fmtDate(d, { month: 'short', day: 'numeric', year: 'numeric' })}</a> `)}`
+          : 'no coming dates yet'}</div>` : ''}
       </div>
       <div class="legend">
         <span><i class="dot dot-full"></i>Full</span>
-        <span><i class="dot dot-ok"></i>Staffed (${loc.minPerShift}+)</span>
+        <span><i class="dot dot-ok"></i>Staffed${loc.special ? '' : ` (${loc.minPerShift}+)`}</span>
         <span><i class="dot dot-low"></i>Needs more</span>
         <span><i class="dot dot-empty"></i>Empty</span>
       </div>
@@ -86,7 +93,7 @@ export function scheduleView(root, params) {
     </div>
     <p class="hint">${manage ? 'Tap a shift to assign or remove volunteers, or to share the team list.'
       : store.settings.selfBooking ? 'Tap a shift with open places to book it.' : 'Your Location Keyman arranges the schedule. Tap a shift to see who is on it.'}
-      Each shift needs ${loc.minPerShift}–${loc.capacity} publishers.</p>`);
+      ${loc.special ? 'The number of volunteers needed is set for each event date.' : `Each shift needs ${loc.minPerShift}–${loc.capacity} publishers.`}</p>`);
 
   root.querySelector('#loc').addEventListener('change', (e) => navigate('schedule', { loc: e.target.value, week: weekIso }));
   root.querySelectorAll('[data-week]').forEach((b) => b.addEventListener('click', () => {

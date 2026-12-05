@@ -10,6 +10,8 @@ function editLocation(loc, me) {
       <label>Location name *<input name="name" required value="${l.name}"></label>
       <label>Address / meeting point<input name="address" value="${l.address || ''}"></label>
       <label>Notes shown on the schedule<input name="notes" value="${l.notes || ''}" placeholder="e.g. Cart is stored at …"></label>
+      <label class="inline"><input type="checkbox" name="special" ${l.special ? 'checked' : ''}> Special event: shifts only on chosen dates, with the number of volunteers set for each date</label>
+      <p class="hint">For a special event, save first, then add its dates on the Locations page. The days and team size below are not used.</p>
       <div class="field">
         <span class="field-label">Days with shifts</span>
         <div class="check-row">
@@ -68,6 +70,7 @@ function editLocation(loc, me) {
       keyPersons: lines('keyPersons'),
       congregations: lines('congregations'),
       openToAll: !!fd.get('openToAll'),
+      special: !!fd.get('special'),
       active: me.role === 'admin' ? !!fd.get('active') : l.active !== false,
     };
     const errors = [];
@@ -107,17 +110,33 @@ export function locationsView(root) {
       ${locs.map((l) => html`
       <section class="card loc-detail${l.active === false ? ' inactive' : ''}">
         <div class="card-head">
-          <h2>${l.name}${l.active === false ? html` <span class="tag">inactive</span>` : ''}</h2>
+          <h2>${l.name}${l.special ? html` <span class="tag">Special event</span>` : ''}${l.active === false ? html` <span class="tag">inactive</span>` : ''}</h2>
           <button class="btn btn-sm" data-edit="${l.id}">Edit</button>
         </div>
         ${l.address ? html`<p class="muted small">${l.address}</p>` : ''}
         <dl class="facts">
           <dt>Location Keyman${l.keyPersons.length > 1 ? 's' : ''}</dt><dd>${l.keyPersons.join(', ') || '—'}</dd>
-          <dt>Days</dt><dd>${WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
+          <dt>Days</dt><dd>${l.special ? 'Only on the event dates below' : WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
           <dt>Time slots</dt><dd>${l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
-          <dt>Per shift</dt><dd>${l.minPerShift}–${l.capacity} publishers</dd>
+          <dt>Per shift</dt><dd>${l.special ? 'Set for each event date' : `${l.minPerShift}–${l.capacity} publishers`}</dd>
           <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.join(', ')}`}</dd>
         </dl>
+        ${l.special ? html`
+        <h3 class="section-title">Event dates</h3>
+        <ul class="simple-list compact">
+          ${(l.events || []).filter((e) => e.date >= t).map((e) => html`<li>
+            <span class="grow"><strong>${fmtDate(e.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+              <small>${e.minPerShift}–${e.capacity} volunteers per shift</small></span>
+            <a class="btn btn-sm" href="#/schedule?loc=${l.id}&week=${e.date}">Schedule</a>
+            <button class="btn btn-sm btn-ghost-danger" data-unevent="${l.id}|${e.date}">Remove</button></li>`)}
+        </ul>
+        <form class="event-form closure-form" data-loc="${l.id}">
+          <input type="date" name="date" min="${t}" required aria-label="Event date">
+          <input type="number" name="capacity" min="1" max="300" placeholder="Volunteers per shift" required aria-label="Volunteers per shift">
+          <input type="number" name="minPerShift" min="1" max="300" placeholder="Minimum" aria-label="Minimum volunteers per shift">
+          <button class="btn btn-sm">Add</button>
+        </form>
+        <p class="hint">Adding a date that is already listed changes its numbers.</p>` : ''}
         <h3 class="section-title">Closed dates</h3>
         <ul class="simple-list compact">
           ${(l.closures || []).filter((c) => c.date >= t).map((c) => html`<li>
@@ -136,6 +155,15 @@ export function locationsView(root) {
   root.addEventListener('click', async (e) => {
     const ed = e.target.closest('[data-edit]');
     if (ed) editLocation(store.location(ed.dataset.edit), me);
+    const ev = e.target.closest('[data-unevent]');
+    if (ev) {
+      const [id, date] = ev.dataset.unevent.split('|');
+      const booked = store.bookingsOn(id, date).length;
+      if (!await confirmDialog(`Remove this event date?${booked ? ` Its ${booked} booking(s) will be cancelled and the volunteers notified.` : ''}`, { okLabel: 'Remove date', danger: true })) return;
+      const r = await store.removeEvent(id, date);
+      if (!r.ok) toast(r.error, 'error');
+      refresh();
+    }
     const un = e.target.closest('[data-unclose]');
     if (un) {
       const [id, date] = un.dataset.unclose.split('|');
@@ -144,7 +172,17 @@ export function locationsView(root) {
       refresh();
     }
   });
-  root.querySelectorAll('.closure-form').forEach((f) => f.addEventListener('submit', async (e) => {
+  root.querySelectorAll('.event-form').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const fd = new FormData(f);
+    const r = await store.addEvent(f.dataset.loc, {
+      date: String(fd.get('date')), capacity: Number(fd.get('capacity')), minPerShift: Number(fd.get('minPerShift')) || 1,
+    });
+    toast(r.ok ? 'Event date saved.' : r.error, r.ok ? 'success' : 'error');
+    refresh();
+  }));
+  root.querySelectorAll('.closure-form:not(.event-form)').forEach((f) => f.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(f);
     const date = String(fd.get('date'));

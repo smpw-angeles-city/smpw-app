@@ -45,10 +45,10 @@ function volunteerDashboard(me) {
       for (const s of store.shiftsBetween(loc, from, to)) {
         if (slotStart(s.date, s.slot) <= now) continue;
         const team = store.shiftTeam(loc.id, s.date, s.slot);
-        if (team.length >= loc.capacity || team.some((b) => b.userId === me.id)) continue;
+        if (team.length >= s.capacity || team.some((b) => b.userId === me.id)) continue;
         if (upcoming.some((b) => b.date === s.date && b.slot === s.slot)) continue;
         if (weekFull(s.date)) continue;
-        open.push({ ...s, need: loc.minPerShift - team.length, avail: availableFor(me, s.date, s.slot), loc });
+        open.push({ ...s, need: s.minPerShift - team.length, avail: availableFor(me, s.date, s.slot), loc });
       }
     }
     open.sort((a, b) => (b.avail - a.avail) || (b.need - a.need) || (a.date + a.slot).localeCompare(b.date + b.slot));
@@ -123,16 +123,16 @@ function managerDashboard(me) {
   for (const loc of locs) {
     for (const s of store.shiftsBetween(loc, ws, we)) {
       shifts++;
-      if (store.shiftTeam(loc.id, s.date, s.slot).length >= loc.minPerShift) staffed++;
+      if (store.shiftTeam(loc.id, s.date, s.slot).length >= s.minPerShift) staffed++;
     }
     for (const s of store.shiftsBetween(loc, t, next7)) {
       if (slotStart(s.date, s.slot) <= now) continue;
       const n = store.shiftTeam(loc.id, s.date, s.slot).length;
-      if (n < loc.minPerShift) understaffed.push({ ...s, loc, n });
+      if (n < s.minPerShift) understaffed.push({ ...s, loc, n });
     }
     for (const slot of loc.slots) {
       const team = store.shiftTeam(loc.id, t, slot);
-      if (team.length) today.push({ loc, slot, team });
+      if (team.length) today.push({ loc, slot, team, need: store.needsOn(loc, t) || loc });
     }
   }
   const visible = store.users().filter((u) => u.role === 'volunteer' && store.canSeeVolunteer(me, u));
@@ -163,10 +163,10 @@ function managerDashboard(me) {
       <section class="card">
         <div class="card-head"><h2>Today · ${fmtDate(t, { weekday: 'long', month: 'long', day: 'numeric' })}</h2></div>
         ${today.length ? html`<ul class="simple-list">
-          ${today.map(({ loc, slot, team }) => html`<li data-open="${loc.id}|${t}|${slot}" class="clickable">
+          ${today.map(({ loc, slot, team, need }) => html`<li data-open="${loc.id}|${t}|${slot}" class="clickable">
             <span class="grow"><strong>${slotLabel(slot)}</strong> <small>${loc.name}</small>
               <small>${team.map((b) => store.user(b.userId)?.name).join(', ')}</small></span>
-            <span class="pill ${team.length >= loc.minPerShift ? 'pill-ok' : 'pill-low'}">${team.length}/${loc.capacity}</span>
+            <span class="pill ${team.length >= need.minPerShift ? 'pill-ok' : 'pill-low'}">${team.length}/${need.capacity}</span>
           </li>`)}
         </ul>` : html`<p class="muted">No shifts booked today.</p>`}
       </section>
@@ -175,7 +175,7 @@ function managerDashboard(me) {
         ${understaffed.length ? html`<ul class="simple-list">
           ${understaffed.slice(0, 12).map((s) => html`<li data-open="${s.loc.id}|${s.date}|${s.slot}" class="clickable">
             <span class="grow"><strong>${fmtDate(s.date)} · ${slotLabel(s.slot)}</strong><small>${s.loc.name}</small></span>
-            <span class="pill ${s.n ? 'pill-low' : 'pill-empty'}">${s.n}/${s.loc.capacity}</span>
+            <span class="pill ${s.n ? 'pill-low' : 'pill-empty'}">${s.n}/${s.capacity}</span>
           </li>`)}
         </ul>
         ${understaffed.length > 12 ? html`<p class="muted small">and ${understaffed.length - 12} more…</p>` : ''}` : html`<p class="muted">Every shift in the next 7 days has at least the minimum team. </p>`}
@@ -187,7 +187,7 @@ function managerDashboard(me) {
       <div class="loc-cards">
         ${locs.map((loc) => {
           const list = store.shiftsBetween(loc, ws, we);
-          const ok = list.filter((s) => store.shiftTeam(loc.id, s.date, s.slot).length >= loc.minPerShift).length;
+          const ok = list.filter((s) => store.shiftTeam(loc.id, s.date, s.slot).length >= s.minPerShift).length;
           const pct = list.length ? Math.round((ok / list.length) * 100) : 0;
           return html`<a class="loc-card" href="#/schedule?loc=${loc.id}">
             <strong>${loc.name}</strong>

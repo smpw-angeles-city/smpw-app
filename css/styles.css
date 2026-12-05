@@ -204,6 +204,8 @@ small { font-size: .8rem; }
 .team-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .team-list small { display: block; color: var(--muted); }
 .experience-list { list-style: none; margin: 0; padding: 0; }
+.tag-incident { background: #fde8e8; color: #b42318; }
+.tag-concern { background: var(--warn-bg); color: var(--warn); }
 .experience-list li { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .experience-list li:last-child { border-bottom: 0; }
 .experience-list p { margin: 4px 0 0; white-space: pre-wrap; }

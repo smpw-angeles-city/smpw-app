@@ -4,6 +4,7 @@ import {
   whatsappLink, copyText, download, buildICS, DAY_NAMES,
 } from '../utils.js';
 import { store } from '../store.js';
+import { REPORT_KINDS, REPORT_LABEL } from '../shared/rules.js';
 
 // Does the volunteer's stated availability cover this day/slot?
 export function availableFor(u, date, slot) {
@@ -28,7 +29,7 @@ export function teamMessage(loc, date, slot) {
     '',
     team.length ? `Team: ${team.join(', ')}` : 'Team: (no one booked yet)',
     ...(lead ? [`Shift Keyman: ${lead}`] : []),
-    `Volunteers needed: ${Math.max(0, loc.capacity - team.length)}`,
+    `Volunteers needed: ${Math.max(0, (store.needsOn(loc, date)?.capacity ?? loc.capacity) - team.length)}`,
   ].join('\n');
 }
 
@@ -43,7 +44,8 @@ export function exportShiftICS(bookings) {
 
 export function openShift(locId, date, slot, onChange) {
   const me = store.current();
-  const loc = store.location(locId);
+  // Team size for this date: a special event sets it per date.
+  const loc = { ...store.location(locId), ...(store.needsOn(store.location(locId), date) || {}) };
   const manage = store.canManage(me, locId);
   const team = store.shiftTeam(locId, date, slot);
   const mine = team.find((b) => b.userId === me.id);
@@ -93,15 +95,21 @@ export function openShift(locId, date, slot, onChange) {
 
     ${past ? html`<p class="muted">This shift has already started or finished.</p>` : ''}
     ${past && mine ? html`
-      <h3 class="section-title">Your experience</h3>
-      <label>A notable experience from this duty that you would like to share (optional)
+      <h3 class="section-title">Your report on this duty</h3>
+      <label>Type
+        <select id="experience-kind">
+          ${REPORT_KINDS.map((k) => html`<option value="${k}" ${(mine.experienceKind || 'experience') === k ? 'selected' : ''}>${REPORT_LABEL[k]}</option>`)}
+        </select></label>
+      <label>What happened (optional)
         <textarea id="experience" rows="4" maxlength="2000">${mine.experience || ''}</textarea></label>
-      <p class="hint">Read by your Shift Keyman, your Location Keyman and the coordinators.</p>
-      <div class="actions"><button class="btn btn-primary" data-experience>Save experience</button></div>` : ''}
+      <p class="hint">Read by your Shift Keyman, your Location Keyman and the coordinators. An incident is sent to the coordinators right away.</p>
+      <div class="actions"><button class="btn btn-primary" data-experience>Save report</button></div>` : ''}
     ${shared.length ? html`
-      <h3 class="section-title">Experiences shared</h3>
+      <h3 class="section-title">Reports from this duty</h3>
       <ul class="experience-list">
-        ${shared.map((b) => html`<li><strong>${store.user(b.userId)?.name || 'Volunteer'}</strong><p>${b.experience}</p></li>`)}
+        ${shared.map((b) => html`<li><strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
+          <span class="tag tag-${b.experienceKind || 'experience'}">${REPORT_LABEL[b.experienceKind] || REPORT_LABEL.experience}</span>
+          <p>${b.experience}</p></li>`)}
       </ul>` : ''}
     ${!selfBooking && !past ? html`<p class="muted">Shifts are arranged by your Location Keyman. Contact them to be scheduled.</p>` : ''}
     ${selfBooking && me.status !== 'approved' ? html`<p class="muted">Your account is awaiting approval, so you cannot book yet.</p>` : ''}
@@ -171,9 +179,9 @@ export function openShift(locId, date, slot, onChange) {
       });
     } else if (t.closest('[data-experience]')) {
       await busy(t.closest('[data-experience]'), async () => {
-        const r = await store.saveExperience(mine.id, modal.el.querySelector('#experience').value);
+        const r = await store.saveExperience(mine.id, modal.el.querySelector('#experience').value, modal.el.querySelector('#experience-kind').value);
         if (!r.ok) return failed(r);
-        done('Thank you for sharing.');
+        done('Report saved. Thank you.');
       });
     } else if (t.closest('[data-copy]')) {
       copyText(teamMessage(loc, date, slot));

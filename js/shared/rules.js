@@ -12,6 +12,21 @@ export const DEFAULT_SETTINGS = {
 export const SERVING = ['Publisher', 'Regular Pioneer (RP)', 'Elder'];
 export const STATUSES = ['approved', 'pending', 'inactive', 'declined'];
 export const ROLES = ['volunteer', 'keyman', 'admin'];
+// What a volunteer can report after a duty. An incident also goes to the coordinators.
+export const REPORT_KINDS = ['experience', 'incident', 'concern'];
+export const REPORT_LABEL = { experience: 'Notable experience', incident: 'Incident', concern: 'Concern' };
+
+// How many people a location takes on a date, or null when it has no shifts that day.
+// A regular location runs on fixed weekdays with one team size. A special event (for example a yearly
+// or monthly event) runs only on the dates listed for it, each with its own team size.
+export const shiftNeeds = (loc, date) => {
+  if (!loc) return null;
+  if (loc.special) {
+    const e = (loc.events || []).find((x) => x.date === date);
+    return e ? { capacity: e.capacity, minPerShift: Math.min(e.minPerShift || 1, e.capacity) } : null;
+  }
+  return (loc.days || []).includes(dayOfWeek(date)) ? { capacity: loc.capacity, minPerShift: loc.minPerShift } : null;
+};
 
 export const isManager = (u) => !!u && (u.role === 'admin' || u.role === 'keyman');
 export const canManage = (u, locId) =>
@@ -49,7 +64,8 @@ export function checkBook({ settings, actor, user, loc, date, slot, team, userBo
   if (!self && !manage) return 'Only the Location Keyman for this location can assign others.';
   if (self && !manage && !settings.selfBooking) return 'Shifts are arranged by your Location Keyman. Please contact them to be scheduled.';
   if (self && !manage && !canVolunteerAt(user, loc, settings)) return 'This location is assigned to other congregations.';
-  if (!loc.days.includes(dayOfWeek(date))) return 'This location is not scheduled on that day.';
+  const need = shiftNeeds(loc, date);
+  if (!need) return 'This location is not scheduled on that day.';
   if (!loc.slots.includes(slot)) return 'That time slot does not exist.';
   const closure = (loc.closures || []).find((c) => c.date === date);
   if (closure) return `Closed on this day: ${closure.reason}`;
@@ -58,7 +74,7 @@ export function checkBook({ settings, actor, user, loc, date, slot, team, userBo
     return `Shifts can be booked up to ${settings.bookingWindowDays} days ahead.`;
   }
   if (team.some((b) => b.userId === user.id)) return `${user.name} is already on this shift.`;
-  if (team.length >= loc.capacity) return 'This shift is full.';
+  if (team.length >= need.capacity) return 'This shift is full.';
   const clash = userBookings.find((b) => b.date === date && slotsOverlap(b.slot, slot));
   if (clash) {
     const where = locations.find((l) => l.id === clash.locationId)?.name || 'another location';

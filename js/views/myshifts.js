@@ -24,7 +24,7 @@ export function myShiftsView(root) {
           <small>${team.length ? `With ${team.join(', ')}` : 'No partner booked yet'}</small>
         </div>
         ${isPast ? html`<div class="row-actions">
-          <button class="btn btn-sm" data-open="${b.id}">${b.experience ? 'Edit experience' : 'Share an experience'}</button>
+          <button class="btn btn-sm" data-open="${b.id}">${b.experience ? 'Edit report' : 'Add a report'}</button>
         </div>` : html`<div class="row-actions">
           <button class="btn btn-sm" data-open="${b.id}">Details</button>
           <button class="btn btn-sm" data-ics="${b.id}">Calendar</button>
