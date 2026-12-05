@@ -179,7 +179,9 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       const led = inWindow.filter((b) => b.userId === actor.id && b.lead);
       const leads = (b) => led.some((x) => sameShift(x, b));
       const byId = new Map();
+      const known = new Set(locations.map((l) => l.id)); // shifts at a location that was removed are not shown
       for (const b of [...inWindow.filter((x) => viewable.has(x.locationId) || x.userId === actor.id), ...older]) {
+        if (!known.has(b.locationId)) continue;
         const out = { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId };
         if (b.lead) out.lead = true;
         // An experience is read by its writer, the duty's Shift Keyman, the Location Keyman and coordinators.
@@ -395,6 +397,29 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       if (rec.minPerShift > rec.capacity) return fail('Minimum cannot be more than the maximum.');
       await repo.putLocation(rec);
       return { ok: true, location: rec };
+    },
+
+    // Removing a location cancels its coming shifts, tells the volunteers, and unties its people.
+    // A coordinator who only wants to pause a location makes it inactive instead.
+    async removeLocation({ actor }, { locationId } = {}) {
+      if (actor?.role !== 'admin') return fail(NOT_ALLOWED);
+      const loc = await repo.getLocation(String(locationId || ''));
+      if (!loc) return fail('Location not found.');
+      const [users, bookings] = await Promise.all([repo.listUsers(), repo.listBookings('0000-01-01')]);
+      const now = clock();
+      for (const b of bookings) {
+        if (b.locationId !== loc.id || slotStartMs(b.date, b.slot) <= now) continue;
+        await dropBooking(b, { ...actor, id: '' }, 'Location removed', { users, loc });
+      }
+      await repo.deleteLocation(loc.id);
+      const locations = await repo.listLocations();
+      for (const u of users) {
+        if (u.homeLocationId !== loc.id && !(u.locationIds || []).includes(loc.id)) continue;
+        const rec = { ...u, locationIds: (u.locationIds || []).filter((id) => id !== loc.id) };
+        finishPerson(rec, locations);
+        await repo.putUser(rec, u.email || '');
+      }
+      return { ok: true };
     },
 
     // Closing a day cancels its bookings and tells the volunteers.

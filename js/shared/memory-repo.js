@@ -22,6 +22,12 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
       done();
     },
 
+    async deleteLocation(id) {
+      const db = getDb();
+      db.locations = db.locations.filter((l) => l.id !== id);
+      done();
+    },
+
     async listUsers() { return copy(getDb().users); },
     async getUser(id) { return copy(getDb().users.find((u) => u.id === id) || null); },
     async getUserByEmail(email) {

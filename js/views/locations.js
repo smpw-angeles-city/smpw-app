@@ -28,7 +28,27 @@ function editLocation(loc, me) {
       ${me.role === 'admin' ? html`<label class="inline"><input type="checkbox" name="active" ${l.active !== false ? 'checked' : ''}> Location is active</label>` : ''}
       <p class="form-error" role="alert" hidden></p>
     </form>
-    <div class="actions"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-save>Save</button></div>`, { wide: true });
+    <div class="actions">
+      ${!isNew && me.role === 'admin' ? html`<button class="btn btn-ghost-danger" data-remove>Remove location</button>` : ''}
+      <button class="btn" data-close>Cancel</button><button class="btn btn-primary" data-save>Save</button>
+    </div>`, { wide: true });
+
+  const remove = modal.el.querySelector('[data-remove]');
+  remove?.addEventListener('click', async () => {
+    const upcoming = store.bookingsBetween(todayISO(), '9999-12-31', l.id).length;
+    const ok = await confirmDialog(
+      `Remove ${l.name} for good? ${upcoming ? `Its ${upcoming} upcoming booking(s) will be cancelled and the volunteers notified. ` : ''}` +
+      'Its past shifts will no longer be shown, and this cannot be undone. To pause a location instead, untick "Location is active".',
+      { okLabel: 'Remove location', danger: true });
+    if (!ok) return;
+    await busy(remove, async () => {
+      const r = await store.removeLocation(l.id);
+      if (!r.ok) return toast(r.error, 'error');
+      modal.close();
+      toast('Location removed.', 'success');
+      refresh();
+    });
+  });
 
   const save = modal.el.querySelector('[data-save]');
   save.addEventListener('click', () => busy(save, async () => {

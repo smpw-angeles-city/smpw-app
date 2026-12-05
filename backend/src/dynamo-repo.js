@@ -62,6 +62,7 @@ export function createDynamoRepo({ tableName: TableName, client }) {
     listLocations: () => partition('LOC'),
     getLocation: (id) => (id ? get('LOC', id) : null),
     async putLocation(loc) { await put('LOC', loc.id, loc); },
+    async deleteLocation(id) { await send(DeleteCommand, { Key: { pk: 'LOC', sk: id } }); },
 
     listUsers: () => partition('USER'),
     getUser: (id) => (id ? get('USER', id) : null),

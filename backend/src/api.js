@@ -3,7 +3,7 @@
 import { createService } from '../../js/shared/service.js';
 
 const ACTIONS = new Set(['sync', 'book', 'cancel', 'saveUser', 'setStatus', 'submitApplication', 'removeUser',
-  'saveLocation', 'addClosure', 'removeClosure', 'updateSettings', 'markAllRead', 'registerDevice', 'unregisterDevice', 'setShiftLead', 'saveExperience']);
+  'saveLocation', 'removeLocation', 'addClosure', 'removeClosure', 'updateSettings', 'markAllRead', 'registerDevice', 'unregisterDevice', 'setShiftLead', 'saveExperience']);
 
 export function createApi(repo, options) {
   const service = createService(repo, options);

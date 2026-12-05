@@ -126,6 +126,7 @@ export const store = {
   },
   location(id) { return snap.locations.find((l) => l.id === id); },
   saveLocation: (location) => change('saveLocation', { location }),
+  removeLocation: (locationId) => change('removeLocation', { locationId }),
   addClosure: (locationId, date, reason) => change('addClosure', { locationId, date, reason }),
   removeClosure: (locationId, date) => change('removeClosure', { locationId, date }),
   closureOn(locId, date) {

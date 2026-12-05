@@ -330,4 +330,29 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await seenBy('admin', 'ana')).birthdate, '1990-05-17');
     assert.equal((await seenBy('ben', 'ana')).birthdate, undefined);
   });
+
+  test(`${name}: removing a location`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
+    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
+    assert.match((await svc.removeLocation(await as('key'), { locationId: 'tdm' })).error, /permission/);
+    assert.match((await svc.removeLocation(await as('admin'), { locationId: 'nope' })).error, /not found/);
+    assert.equal((await svc.removeLocation(await as('admin'), { locationId: 'tdm' })).ok, true);
+
+    assert.equal(await repo.getLocation('tdm'), null);
+    assert.equal((await repo.listBookings(NEXT, NEXT)).length, 0, 'coming shifts are cancelled');
+    const ana = await svc.sync(await as('ana'));
+    assert.ok(ana.notifications.some((n) => /Location removed/.test(n.text)));
+    assert.equal(ana.locations.some((l) => l.id === 'tdm'), false);
+    // People tied to it: Molave is no longer listed anywhere, so ana falls to the open-to-all location.
+    assert.equal((await repo.getUser('ana')).homeLocationId, 'ncc');
+    const key = await repo.getUser('key');
+    assert.deepEqual([key.locationIds, key.homeLocationId], [[], null]);
+    assert.equal((await svc.book(await as('admin'), { ...shift, userId: 'ana' })).ok, false);
+    // The other locations are untouched, and a new one can be added.
+    assert.equal((await svc.sync(await as('admin'))).locations.length, 2);
+    const added = await svc.saveLocation(await as('admin'), { location: { name: 'New Site', days: [1], slots: [SLOT], capacity: 2, minPerShift: 1 } });
+    assert.equal(added.ok, true);
+    assert.equal((await svc.sync(await as('admin'))).locations.length, 3);
+  });
 }
