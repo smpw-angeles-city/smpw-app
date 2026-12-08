@@ -107,7 +107,7 @@ function privacyConsentFields() {
     </fieldset>`;
 }
 
-function detailFields(u) {
+function detailFields(u, mode) {
   const a = u.availability || {};
   const serving = u.servingAs || [];
   return html`
@@ -132,6 +132,12 @@ function detailFields(u) {
       </div>
       <p class="hint">Seen only by you, your Location Keyman and the coordinators.</p>
     </fieldset>
+${mode === 'profile' ? html`
+    <fieldset>
+      <legend>Notifications</legend>
+      <label class="inline"><input type="checkbox" name="emailNotifications" ${chk(u.emailNotifications !== false)}> E-mail me notifications</label>
+      <p class="hint">Shift reminders, new shifts, removals, cancellations and account approval are also sent to your e-mail address.</p>
+    </fieldset>` : ''}
 
     <fieldset>
       <legend>Weekday availability</legend>
@@ -195,7 +201,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
   <form id="vol-form" class="form" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
     ${basicsFields(u, mode)}
-    ${mode === 'apply' ? privacyConsentFields() : detailFields(u)}
+    ${mode === 'apply' ? privacyConsentFields() : detailFields(u, mode)}
     ${mode === 'manage' ? approvalFields(u, me) : ''}
     <p class="form-error" role="alert" hidden></p>
   </form>`;
@@ -246,6 +252,7 @@ export function readVolunteerForm(form, mode, existing = null) {
       weekendSun: Number(get('weekendSun')) || 0,
     });
   }
+  if (mode === 'profile') data.emailNotifications = !!fd.get('emailNotifications');
   if (mode === 'manage') {
     data.status = get('status') || 'approved';
     data.s73ApprovedDate = get('s73ApprovedDate');

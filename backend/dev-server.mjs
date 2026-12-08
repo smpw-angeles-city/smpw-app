@@ -21,7 +21,10 @@ mkdirSync(dirname(dataFile), { recursive: true });
 const db = existsSync(dataFile) && !process.argv.includes('--reset') ? JSON.parse(readFileSync(dataFile, 'utf8')) : buildSeed();
 const save = () => writeFileSync(dataFile, JSON.stringify(db));
 save();
-const handle = createApi(createMemoryRepo(() => db, save));
+// E-mails are printed here instead of sent, so nobody receives mail from development.
+const mail = async (m) => console.log(`[mail] to ${m.to}: ${m.subject}
+       ${m.text} (#/${m.link})`);
+const handle = createApi(createMemoryRepo(() => db, save), { mail });
 
 const CONFIG = `export const config = { mode: 'api', apiUrl: '/api', auth: 'dev', region: '', userPoolClientId: '' };\n`;
 const TYPES = {

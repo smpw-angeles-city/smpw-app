@@ -1,0 +1,28 @@
+# SMPW checklist
+
+Last updated 2026-12-08.
+
+## Open
+
+| # | Item | Status |
+| --- | --- | --- |
+| A1 | Test on a real Android phone (on-screen keyboard, sign-in, push) | In progress |
+| A2 | E-mail reminders and notifications (shift reminders, assignment, removal, cancellation, approval) and sign-in codes from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>"; reminder 18:00 Manila | Built and tested; Terraform plan ready, waiting for go |
+| A3 | Google Play: confirm account, release build, signing key, store listing | Open |
+| A4 | Confirm app ID `dev.zealient.smpw` before the first store upload (cannot change after) | Open |
+| A5 | Privacy notice and consent wording, reviewed against the Philippine Data Privacy Act of 2012 | Open |
+| A6 | Update the README: "Not built yet" section (push is built); roles table says "Key person" instead of "Location Keyman" | Open |
+| A7 | iOS app: Apple account type, build machine (this one is Windows), APNs key, native API calls | End of December |
+| A8 | Distribution: TestFlight then unlisted App Store app; Play Store link | After A3 and A7 |
+
+## Done
+
+| # | Item |
+| --- | --- |
+| D1 | Site at https://smpw.zealient.dev and API at https://api.smpw.zealient.dev on AWS (Zealient account) |
+| D2 | Sign-in by one-time e-mail code; SES out of the sandbox |
+| D3 | First coordinator account (mac@zealient.dev) |
+| D4 | Android app with push; reminder push received on the emulator |
+| D5 | Special event locations, duty report categories, removing a location |
+| D6 | Domain decided: smpw.zealient.dev stays (the app is the main entry point; the site is a fallback) |
+| D7 | Key persons: they register themselves, then a coordinator makes them Coordinator or Location Keyman (no seed e-mails needed). Shift Keyman is not a role: it is picked per duty by a Location Keyman or Coordinator |

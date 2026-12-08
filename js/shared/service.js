@@ -16,7 +16,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
-  'availability', 'weekendSat', 'weekendSun', 'birthdate'];
+  'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications'];
 const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
 const ADMIN_FIELDS = ['role', 'locationIds'];
 
@@ -29,6 +29,7 @@ function cleanField(k, v) {
   if (k === 'servingAs') return SERVING.filter((s) => Array.isArray(v) && v.includes(s));
   if (k === 'locationIds') return list(v);
   if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
+  if (k === 'emailNotifications') return v !== false;
   if (k === 'email') return text(v).toLowerCase();
   if (k === 'middleInitial') return text(v, 1).toUpperCase();
   if (k === 'notes') return text(v, 1000);
@@ -67,14 +68,24 @@ const signupLocation = (l) => ({
 });
 
 // `push`, when given, delivers a message to phones: push(tokens, { body, link }) resolves to the tokens that
-// no longer exist. Without it (the demo, the local server) notifications are only shown inside the app.
-export function createService(repo, { clock = () => Date.now(), push = null } = {}) {
+// no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link }). Without them (the
+// demo) notifications are only shown inside the app.
+export function createService(repo, { clock = () => Date.now(), push = null, mail = null } = {}) {
   const stamp = () => new Date(clock()).toISOString();
   const getSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await repo.getSettings()) || {}) });
-  async function notify(userId, message, link = '') {
+  // A message with a `subject` is also e-mailed, unless the person turned e-mails off in My Profile.
+  async function notify(userId, message, link = '', subject = '') {
     await repo.addNotification({ userId, text: message, link, createdAt: stamp() });
+    // A mailbox or phone that cannot be reached must never fail the action that caused the message.
+    if (mail && subject) {
+      try {
+        const user = await repo.getUser(userId);
+        if (user?.email && user.emailNotifications !== false) await mail({ to: user.email, subject, text: message, link });
+      } catch (e) {
+        console.error('mail', e);
+      }
+    }
     if (!push) return;
-    // A phone that cannot be reached must never fail the action that caused the message.
     try {
       const devices = await repo.listDevices(userId);
       if (!devices.length) return;
@@ -83,6 +94,11 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
     } catch (e) {
       console.error('push', e);
     }
+  }
+  async function remind(b, loc) {
+    await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts',
+      `Shift reminder: ${shiftText(loc, b.date, b.slot)}`);
+    await repo.markReminded(b);
   }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
 
@@ -96,10 +112,12 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       for (const x of await repo.listBookings(b.date, b.date)) if (x.lead && sameShift(x, b)) tell.add(x.userId);
       tell.delete(actor.id);
       for (const id of tell) {
-        await notify(id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`);
+        await notify(id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`,
+          `Shift cancelled: ${shiftText(loc, b.date, b.slot)}`);
       }
     } else {
-      await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts');
+      await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts',
+        `Removed from shift: ${shiftText(loc, b.date, b.slot)}`);
     }
   }
 
@@ -107,14 +125,18 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
   async function afterStatusChange(user, prev, actor) {
     if (user.status === prev) return;
     if (user.status === 'approved') {
-      await notify(user.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}.`, 'schedule');
+      await notify(user.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}.`, 'schedule',
+        'Your SMPW account is approved');
     }
     if (user.status === 'inactive' || user.status === 'declined') {
       const now = clock();
       for (const b of await repo.listUserBookings(user.id)) {
         if (slotStartMs(b.date, b.slot) >= now) await repo.removeBooking(b);
       }
-      if (user.status === 'declined') await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your Location Keyman.', 'dashboard');
+      if (user.status === 'declined') {
+        await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your Location Keyman.', 'dashboard',
+          'Your SMPW sign-up');
+      }
     }
   }
 
@@ -162,8 +184,7 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         if (b.userId !== actor.id || b.reminded || b.date < today || b.date > addDaysISO(today, 1) || slotStartMs(b.date, b.slot) < now) continue;
         const loc = locations.find((l) => l.id === b.locationId);
         if (!loc) continue;
-        await notify(actor.id, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts');
-        await repo.markReminded(b);
+        await remind(b, loc);
       }
       const [users, notifications] = await Promise.all([repo.listUsers(), repo.listNotifications(actor.id)]);
       // Everyone signed in gets the Location Keymen' names and mobile numbers, so they know whom to call.
@@ -231,7 +252,10 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
       const result = await repo.addBooking(booking, shiftNeeds(loc, date).capacity);
       if (result === 'full') return fail('This shift is full.');
       if (result === 'duplicate') return fail(`${user.name} is already on this shift.`);
-      if (actor.id !== user.id) await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts');
+      if (actor.id !== user.id) {
+        await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts',
+          `New shift: ${shiftText(loc, date, slot)}`);
+      }
       return { ok: true, booking };
     },
 
@@ -535,8 +559,7 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         if (b.reminded || slotStartMs(b.date, b.slot) < now) continue;
         const loc = locations.find((l) => l.id === b.locationId);
         if (!loc) continue;
-        await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts');
-        await repo.markReminded(b);
+        await remind(b, loc);
         sent++;
       }
       return { ok: true, sent };

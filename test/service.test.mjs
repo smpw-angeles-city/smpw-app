@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createMemoryRepo } from '../js/shared/memory-repo.js';
 import { createService } from '../js/shared/service.js';
 import { addDaysISO, dayOfWeek, slotStartMs, todayManila } from '../js/shared/dates.js';
+import { renderMail } from '../backend/src/ses.js';
 
 const SLOT = '09:00-11:00';
 const NOW = Date.parse('2026-12-07T00:00:00Z'); // Monday 08:00 in Manila
@@ -40,10 +41,10 @@ const person = (id, extra = {}) => ({
   role: 'volunteer', status: 'approved', congregation: 'Molave', homeLocationId: 'tdm', locationIds: [], notes: 'private note', ...extra,
 });
 
-async function world(makeRepo, { selfBooking = true, push = null } = {}) {
+async function world(makeRepo, { selfBooking = true, push = null, mail = null } = {}) {
   const repo = await makeRepo();
   let now = NOW;
-  const svc = createService(repo, { clock: () => now, push });
+  const svc = createService(repo, { clock: () => now, push, mail });
   const days = [0, 1, 2, 3, 4, 5, 6];
   const loc = (id, extra = {}) => ({ id, name: id.toUpperCase(), days, slots: ['07:00-09:00', SLOT, '10:00-12:00'], capacity: 2, minPerShift: 2, congregations: [], keyPersons: [], closures: [], active: true, ...extra });
   await repo.putSettings({ selfBooking });
@@ -281,6 +282,66 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await repo.listDevices('ana')).length, 0);
   });
 
+  test(`${name}: e-mail notifications`, async () => {
+    const mails = [];
+    const mail = async (m) => { mails.push(m); };
+    const { svc, as, repo } = await world(makeRepo, { mail });
+    const tomorrow = { locationId: 'tdm', date: addDaysISO(TODAY, 1), slot: SLOT };
+
+    // Assigned: e-mailed with a subject and the app link.
+    assert.equal((await svc.book(await as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, 'ana@example.com');
+    assert.match(mails[0].subject, /^New shift: TDM on/);
+    assert.match(mails[0].text, /key Santos assigned you/);
+    assert.equal(mails[0].link, 'my-shifts');
+
+    // The reminder is e-mailed once, even though the app is also notified; a second run sends nothing.
+    mails.length = 0;
+    assert.deepEqual(await svc.sendReminders(), { ok: true, sent: 1 });
+    assert.deepEqual(mails.map((m) => [m.to, m.subject.split(':')[0]]), [['ana@example.com', 'Shift reminder']]);
+    assert.deepEqual(await svc.sendReminders(), { ok: true, sent: 0 });
+    assert.equal(mails.length, 1);
+
+    // Self-booking: no e-mail. Cancelling it e-mails the Location Keyman.
+    mails.length = 0;
+    const own = await svc.book(await as('ben'), { ...tomorrow, slot: '07:00-09:00', userId: 'ben' });
+    assert.equal(own.ok, true);
+    assert.equal(mails.length, 0);
+    assert.equal((await svc.cancel(await as('ben'), { id: own.booking.id })).ok, true);
+    assert.deepEqual(mails.map((m) => [m.to, m.subject.split(':')[0]]), [['key@example.com', 'Shift cancelled']]);
+
+    // Removed by the Location Keyman, and approval: e-mailed.
+    mails.length = 0;
+    const booked = (await svc.sync(await as('ana'))).bookings.find((b) => b.userId === 'ana' && b.date === tomorrow.date);
+    assert.equal((await svc.cancel(await as('key'), { id: booked.id })).ok, true);
+    assert.equal((await svc.setStatus(await as('key'), { userId: 'pat', status: 'approved' })).ok, true);
+    assert.deepEqual(mails.map((m) => [m.to, m.subject.split(':')[0]]),
+      [['ana@example.com', 'Removed from shift'], ['pat@example.com', 'Your SMPW account is approved']]);
+
+    // Sign-up alerts, Shift Keyman and reports stay in the app.
+    mails.length = 0;
+    await svc.submitApplication({ actor: null, email: 'nina@example.com' }, {
+      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: 'Molave', privacyConsent: true },
+    });
+    assert.equal(mails.length, 0);
+
+    // Turning e-mails off in My Profile stops them; the app still gets the message.
+    assert.equal((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), emailNotifications: false } })).ok, true);
+    assert.equal((await repo.getUser('ana')).emailNotifications, false);
+    assert.equal((await svc.book(await as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
+    assert.equal(mails.length, 0);
+    assert.ok((await svc.sync(await as('ana'))).notifications.some((n) => /assigned you/.test(n.text) && !n.read));
+    // A Location Keyman editing ana's record does not turn them back on.
+    const { emailNotifications, ...withoutSwitch } = await repo.getUser('ana');
+    assert.equal((await svc.saveUser(await as('key'), { user: withoutSwitch })).ok, true);
+    assert.equal((await repo.getUser('ana')).emailNotifications, false);
+
+    // A failing mail service never fails the action.
+    const broken = await world(makeRepo, { mail: async () => { throw new Error('SES down'); } });
+    assert.equal((await broken.svc.book(await broken.as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
+  });
+
   test(`${name}: shift keyman, experiences and birthdate`, async () => {
     const { svc, as, repo, setNow } = await world(makeRepo);
     const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
@@ -408,3 +469,11 @@ for (const [name, makeRepo] of backends) {
     assert.ok((await svc.sync(await as('dan'))).notifications.some((n) => /Event date removed/.test(n.text)));
   });
 }
+
+test('e-mail content is escaped and links into the site', () => {
+  const m = renderMail({ subject: 'New shift: <TDM>', text: 'Bring "water" & a hat.', link: 'my-shifts' }, 'https://smpw.zealient.dev/');
+  assert.match(m.text, /Open SMPW Scheduler: https:\/\/smpw\.zealient\.dev\/#\/my-shifts/);
+  assert.match(m.html, /New shift: &lt;TDM&gt;/);
+  assert.match(m.html, /Bring &quot;water&quot; &amp; a hat\./);
+  assert.match(m.html, /href="https:\/\/smpw\.zealient\.dev\/#\/my-shifts"/);
+});
