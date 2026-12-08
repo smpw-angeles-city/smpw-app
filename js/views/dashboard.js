@@ -7,6 +7,7 @@ import { openShift, availableFor } from './shift.js';
 import { needsAvailability, minorTag, approveAllowed } from './forms.js';
 import { congregationLabel } from '../shared/rules.js';
 import { needsTrainingAnswer, openTrainingPrompt } from './training.js';
+import { PREPARATION } from '../shared/rules.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -67,15 +68,16 @@ function volunteerDashboard(me) {
 
   const home = store.location(me.homeLocationId);
   const contacts = home?.contacts?.length ? home.contacts : (home?.keyPersons || []).map((name) => ({ name, mobile: '' }));
+  const notYet = PREPARATION.filter(({ key }) => me[`${key}Attended`] === 'no').map((p) => `the ${p.label}`);
   const trainingCard = needsTrainingAnswer(me) ? html`
     <div class="card status-card info training-card">
-      <h2>Have you attended the on-site training?</h2>
-      <p>Please tell us, so your Location Keyman can schedule you for the SMPW orientation if you have not attended yet.</p>
+      <h2>Have you attended the On-site Training and the SMPW Orientation?</h2>
+      <p>Please tell us, so your Location Keyman can schedule you if you have not attended yet.</p>
       <button class="btn btn-primary" data-training>Answer now</button>
-    </div>` : me.trainingAttended === 'no' ? html`
+    </div>` : notYet.length ? html`
     <div class="card status-card info">
-      <h2>On-site training</h2>
-      <p>You have not attended the on-site training yet. Your Location Keyman will schedule you for one. Attended already? Update it in <a href="#/profile">My Profile</a>.</p>
+      <h2>Your SMPW preparation</h2>
+      <p>You have not attended ${notYet.join(' or ')} yet. Your Location Keyman will schedule you. Attended already? Update it in <a href="#/profile">My Profile</a>.</p>
     </div>` : '';
   const detailsCard = needsAvailability(me) ? html`
     <div class="card status-card info">

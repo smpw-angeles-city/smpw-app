@@ -5,22 +5,19 @@
 import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  homeLocationFor, isCongregation, isManager, shiftNeeds, shiftText,
+  PREPARATION, PREPARATION_FIELDS, homeLocationFor, isCongregation, isManager, shiftNeeds, shiftText, unansweredPreparation,
 } from './rules.js';
 
 const fail = (error) => ({ ok: false, error });
 const NOT_ALLOWED = 'You do not have permission to do that.';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const AVAIL = ['M', 'A', 'E', 'H', 'F', 'NA'];
-// Has the volunteer attended the SMPW on-site training (orientation)? '' until they answer; the date is
-// optional, since many will not remember it.
-const TRAINING_ANSWERS = ['yes', 'no'];
-const needsTrainingAnswer = (u) => u.role === 'volunteer' && !['declined', 'inactive'].includes(u.status) && !u.trainingAttended;
+const YES_NO = ['yes', 'no'];
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
-  'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications', 'trainingAttended', 'trainingDate'];
+  'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications', ...PREPARATION_FIELDS];
 const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
 const ADMIN_FIELDS = ['role', 'locationIds'];
 
@@ -34,8 +31,8 @@ function cleanField(k, v) {
   if (k === 'locationIds') return list(v);
   if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
   if (k === 'emailNotifications') return v !== false;
-  if (k === 'trainingAttended') return TRAINING_ANSWERS.includes(v) ? v : '';
-  if (k === 'trainingDate') {
+  if (k.endsWith('Attended')) return YES_NO.includes(v) ? v : '';
+  if (k === 'trainingDate' || k === 'orientationDate') {
     const d = text(v, 10);
     return isValidDate(d) && d >= '2000-01-01' && d <= todayManila(Date.now()) ? d : '';
   }
@@ -113,6 +110,34 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.${confirm}`, 'my-shifts',
       `Shift reminder: ${shiftText(loc, b.date, b.slot)}`);
     await repo.markReminded(b);
+  }
+  // Reads { training: { attended, date }, orientation: {...} } into record fields; questions left out are
+  // not changed. `required` demands an answer to every question (sign-up).
+  function readPreparation(answers, { required = false } = {}) {
+    const fields = {};
+    for (const { key, label } of PREPARATION) {
+      const a = answers?.[key];
+      if (!a?.attended) {
+        if (required) return { error: `Please answer: have you attended the ${label}?` };
+        continue;
+      }
+      if (!YES_NO.includes(a.attended)) return { error: `Please answer Yes or No for the ${label}.` };
+      const date = a.attended === 'yes' ? cleanField(`${key}Date`, a.date) : '';
+      if (a.attended === 'yes' && a.date && !date) return { error: `Enter a valid ${label} date, not in the future, or leave it empty.` };
+      fields[`${key}Attended`] = a.attended;
+      fields[`${key}Date`] = date;
+    }
+    return { fields };
+  }
+  // Tells the Location Keymen which preparation a volunteer has newly answered "No" to.
+  async function tellNotAttended(rec, before) {
+    const missing = PREPARATION.filter(({ key }) => rec[`${key}Attended`] === 'no' && before?.[`${key}Attended`] !== 'no');
+    if (!missing.length || !rec.homeLocationId) return;
+    const what = missing.map((p) => `the ${p.label}`).join(' or ');
+    const users = await repo.listUsers();
+    for (const k of managersOf(users, rec.homeLocationId).filter((u) => u.role === 'keyman' && u.status === 'approved' && u.id !== rec.id)) {
+      await notify(k.id, `${rec.name} has not attended ${what} yet.`, `volunteers?training=${missing[0].key}-no`);
+    }
   }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
 
@@ -204,8 +229,8 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         await remind(b, loc);
       }
       // Asked once in the notification list; the app also prompts at start until it is answered.
-      if (needsTrainingAnswer(actor) && !actor.trainingAskedAt) {
-        await notify(actor.id, 'Have you attended the SMPW on-site training? Please answer in My Profile, so we can schedule you for one if not.', 'profile');
+      if (unansweredPreparation(actor).length && !actor.trainingAskedAt) {
+        await notify(actor.id, 'Have you attended the On-site Training and the SMPW Orientation? Please answer in My Profile, so we can schedule you if not.', 'profile');
         actor = { ...actor, trainingAskedAt: stamp() };
         await repo.putUser(actor, actor.email || '');
       }
@@ -399,7 +424,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         rec[k] = v;
       }
       if (rec.locationIds?.length) rec.locationIds = rec.locationIds.filter((id) => locations.some((l) => l.id === id));
-      if (rec.trainingAttended !== 'yes') rec.trainingDate = '';
+      for (const { key } of PREPARATION) if (rec[`${key}Attended`] !== 'yes') rec[`${key}Date`] = '';
       const err = validatePerson(rec);
       if (err) return fail(err);
       finishPerson(rec, locations);
@@ -438,6 +463,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         privacyConsent: true, privacyConsentAt: stamp(), email: cleanField('email', email || data.email),
       };
       for (const k of ['firstName', 'middleInitial', 'lastName', 'birthdate', 'mobile', 'congregation']) rec[k] = cleanField(k, data[k]);
+      const prep = readPreparation(data.preparation, { required: true });
+      if (prep.error) return fail(prep.error);
+      Object.assign(rec, prep.fields);
       if (!rec.email) return fail('Enter your e-mail address.');
       if (!rec.birthdate) return fail('Enter a valid birthdate.');
       if (!rec.mobile) return fail('Enter your mobile number.');
@@ -447,8 +475,10 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       finishPerson(rec, locations);
       const saved = await storePerson(rec, null, null);
       if (!saved.ok) return saved;
+      const notYet = PREPARATION.filter(({ key }) => rec[`${key}Attended`] === 'no').map((p) => `the ${p.label}`);
+      const prepNote = notYet.length ? ` Has not attended ${notYet.join(' or ')} yet.` : '';
       for (const m of managersOf(await repo.listUsers(), rec.homeLocationId)) {
-        await notify(m.id, `New volunteer sign-up: ${rec.name} (${rec.congregation}) is awaiting approval.`, 'volunteers?status=pending');
+        await notify(m.id, `New volunteer sign-up: ${rec.name} (${rec.congregation}) is awaiting approval.${prepNote}`, 'volunteers?status=pending');
       }
       await notify(rec.id, 'Thank you for signing up. Please add your availability in My Profile so your Location Keyman can schedule you once your account is approved.', 'profile');
       return saved;
@@ -590,21 +620,16 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       return { ok: true };
     },
 
-    // The answer to the on-site training question. "Not yet" is passed on to the Location Keymen, who
-    // schedule an orientation.
-    async saveTraining({ actor }, { attended, date } = {}) {
+    // Answers to the preparation questions (On-site Training, SMPW Orientation), e.g. from the prompt.
+    // A "No" is passed on to the Location Keymen, who schedule the volunteer separately.
+    async saveTraining({ actor }, answers = {}) {
       if (!actor) return fail(NOT_ALLOWED);
-      if (!TRAINING_ANSWERS.includes(attended)) return fail('Please answer Yes or Not yet.');
-      const trainingDate = attended === 'yes' ? cleanField('trainingDate', date) : '';
-      if (attended === 'yes' && date && !trainingDate) return fail('Enter a valid date, not in the future, or leave it empty.');
-      const before = actor.trainingAttended;
-      await repo.putUser({ ...actor, trainingAttended: attended, trainingDate, trainingAnsweredAt: stamp() }, actor.email || '');
-      if (attended === 'no' && before !== 'no') {
-        const users = await repo.listUsers();
-        for (const k of managersOf(users, actor.homeLocationId).filter((u) => u.role === 'keyman' && u.status === 'approved' && u.id !== actor.id)) {
-          await notify(k.id, `${actor.name} has not attended the on-site training yet.`, 'volunteers?training=no');
-        }
-      }
+      const read = readPreparation(answers);
+      if (read.error) return fail(read.error);
+      if (!Object.keys(read.fields).length) return fail('Please answer Yes or No.');
+      const rec = { ...actor, ...read.fields, trainingAnsweredAt: stamp() };
+      await repo.putUser(rec, actor.email || '');
+      await tellNotAttended(rec, actor);
       return { ok: true };
     },
 

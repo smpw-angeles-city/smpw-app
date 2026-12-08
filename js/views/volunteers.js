@@ -1,11 +1,25 @@
 import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
 import { store } from '../store.js';
 import { congregationLabel } from '../shared/rules.js';
-import { trainingLabel } from './training.js';
+import { answerLabel } from './training.js';
+import { PREPARATION } from '../shared/rules.js';
 
-// Training filter: answered yes, answered not yet, or not answered.
-const TRAINING_FILTER = { yes: 'Training attended', no: 'Training: not yet', none: 'Training: no answer' };
-const inTraining = (u, f) => !f || (f === 'none' ? !u.trainingAttended : u.trainingAttended === f);
+// Preparation filter: "No" to one question, no answer yet, or Yes to both.
+const TRAINING_FILTER = {
+  ...Object.fromEntries(PREPARATION.map((p) => [`${p.key}-no`, `${p.label}: No`])),
+  none: 'Training/Orientation: not answered',
+  yes: 'Training and Orientation: both Yes',
+};
+const inTraining = (u, f) => {
+  if (!f) return true;
+  if (f === 'none') return PREPARATION.some(({ key }) => !u[`${key}Attended`]);
+  if (f === 'yes') return PREPARATION.every(({ key }) => u[`${key}Attended`] === 'yes');
+  return u[`${f.replace(/-no$/, '')}Attended`] === 'no';
+};
+const prepCell = (u) => PREPARATION.map(({ key, label }) => {
+  const a = answerLabel(u, key);
+  return html`<small class="block">${label.replace('SMPW ', '').replace('On-site ', '')}: ${a === 'No' ? html`<span class="tag tag-awaiting">No</span>` : a || '—'}</small>`;
+});
 import { navigate, refresh } from '../router.js';
 import {
   volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
@@ -114,7 +128,7 @@ export function volunteersView(root, params) {
     <p class="muted small">${list.length} ${list.length === 1 ? 'person' : 'people'}</p>
     <div class="table-scroll card flush">
       <table class="data-table">
-        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th>Training</th><th>App</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th>Training / Orientation</th><th>App</th><th></th></tr></thead>
         <tbody>
           ${list.map((u) => {
             const s = stats(u);
@@ -129,7 +143,7 @@ export function volunteersView(root, params) {
               <td><small>${availabilitySummary(u)}</small></td>
               <td class="num">${s.month}</td>
               <td class="num">${s.upcoming}</td>
-              <td>${u.trainingAttended === 'no' ? html`<span class="tag tag-awaiting">Not yet</span>` : trainingLabel(u) || html`<span class="muted">—</span>`}</td>
+              <td>${prepCell(u)}</td>
               <td>${clientLabel(u) ? html`${clientLabel(u)}<small class="block">${new Date(u.lastClient.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</small>` : html`<span class="muted">—</span>`}</td>
               <td class="row-actions">
                 ${u.status === 'pending' ? html`<button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
@@ -154,12 +168,12 @@ export function volunteersView(root, params) {
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', async () => {
     await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', 'On-site training', 'Training date', 'App', 'App last opened']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', ...PREPARATION.flatMap((p) => [p.label, `${p.label} date`]), 'App', 'App last opened']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
       rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
-        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, { yes: 'Yes', no: 'Not yet' }[u.trainingAttended] || '', u.trainingDate || '', clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
+        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, ...PREPARATION.flatMap(({ key }) => [{ yes: 'Yes', no: 'No' }[u[`${key}Attended`]] || '', u[`${key}Date`] || '']), clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
   });

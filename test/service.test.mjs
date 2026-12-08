@@ -10,6 +10,8 @@ import { renderMail } from '../backend/src/ses.js';
 // Two congregations from the official list, standing in for the two home locations' congregations.
 const MOLAVE = 'Belen Homesite - Angeles City PAM';
 const BAYAN = 'South Maimpis - San Fernando City PAM';
+// Sign-up answers to the preparation questions.
+const PREP = { training: { attended: 'yes', date: '2026-03-14' }, orientation: { attended: 'no' } };
 const SLOT = '09:00-11:00';
 const NOW = Date.parse('2026-12-07T00:00:00Z'); // Monday 08:00 in Manila
 const TODAY = todayManila(NOW);
@@ -195,7 +197,7 @@ for (const [name, makeRepo] of backends) {
 
   test(`${name}: sign-up, approval and deactivation`, async () => {
     const { svc, as, repo } = await world(makeRepo);
-    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: MOLAVE, email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true };
+    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: MOLAVE, email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true, preparation: PREP };
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, privacyConsent: false } })).error, /consent/);
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '' } })).error, /birthdate/);
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '2999-01-01' } })).error, /birthdate/);
@@ -203,9 +205,11 @@ for (const [name, makeRepo] of backends) {
     const r = await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data });
     assert.deepEqual([r.ok, r.user.status, r.user.email, r.user.role], [true, 'pending', 'nina@example.com', 'volunteer'], 'the signed-in address wins over the form');
     assert.equal(r.user.birthdate, '1995-03-02');
+    assert.deepEqual([r.user.trainingAttended, r.user.trainingDate, r.user.orientationAttended, r.user.orientationDate], ['yes', '2026-03-14', 'no', '']);
+    assert.match((await svc.submitApplication({ actor: null, email: 'x@example.com' }, { data: { ...data, preparation: { training: PREP.training } } })).error, /SMPW Orientation/);
     const nina = { actor: r.user, email: r.user.email };
     assert.match((await svc.submitApplication(nina, { data })).error, /already have an account/);
-    assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /Nina Cruz/.test(n.text)));
+    assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /Nina Cruz .*Has not attended the SMPW Orientation yet/.test(n.text)));
 
     assert.match((await svc.setStatus(nina, { userId: r.user.id, status: 'approved' })).error, /permission/);
     assert.equal((await svc.setStatus(await as('key'), { userId: r.user.id, status: 'approved' })).ok, true);
@@ -325,7 +329,7 @@ for (const [name, makeRepo] of backends) {
     // Sign-up alerts, Shift Keyman and reports stay in the app.
     mails.length = 0;
     await svc.submitApplication({ actor: null, email: 'nina@example.com' }, {
-      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: MOLAVE, privacyConsent: true },
+      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: MOLAVE, privacyConsent: true, preparation: PREP },
     });
     assert.equal(mails.length, 0);
 
@@ -390,7 +394,7 @@ for (const [name, makeRepo] of backends) {
 
   test(`${name}: congregations come from the official list`, async () => {
     const { svc, as, repo } = await world(makeRepo);
-    const data = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', privacyConsent: true };
+    const data = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', privacyConsent: true, preparation: PREP };
     assert.match((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: 'Molave' } })).error, /from the list/);
     assert.equal((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: BAYAN } })).ok, true);
     assert.match((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), congregation: 'Somewhere' } })).error, /from the list/);
@@ -408,34 +412,39 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.sync(await as('ana'))).congregationContacts, undefined);
   });
 
-  test(`${name}: on-site training answer`, async () => {
+  test(`${name}: On-site Training and SMPW Orientation answers`, async () => {
     const { svc, as, repo } = await world(makeRepo);
     // Asked once in the notification list, only while unanswered, and only for volunteers.
-    const asks = async (who) => (await svc.sync(await as(who))).notifications.filter((n) => /on-site training/.test(n.text)).length;
+    const asks = async (who) => (await svc.sync(await as(who))).notifications.filter((n) => /On-site Training and the SMPW Orientation/.test(n.text)).length;
     assert.equal(await asks('ana'), 1);
     assert.equal(await asks('ana'), 1, 'not asked twice');
     assert.equal(await asks('key'), 0);
 
-    assert.match((await svc.saveTraining(await as('ana'), { attended: 'maybe' })).error, /Yes or Not yet/);
-    assert.match((await svc.saveTraining(await as('ana'), { attended: 'yes', date: '2999-01-01' })).error, /valid date/);
-    assert.equal((await svc.saveTraining(await as('ana'), { attended: 'yes' })).ok, true, 'the date is optional');
-    assert.deepEqual([(await repo.getUser('ana')).trainingAttended, (await repo.getUser('ana')).trainingDate], ['yes', '']);
-    assert.equal((await svc.saveTraining(await as('ana'), { attended: 'yes', date: '2026-03-14' })).ok, true);
-    assert.equal((await repo.getUser('ana')).trainingDate, '2026-03-14');
+    assert.match((await svc.saveTraining(await as('ana'), {})).error, /Yes or No/);
+    assert.match((await svc.saveTraining(await as('ana'), { training: { attended: 'maybe' } })).error, /Yes or No for the On-site Training/);
+    assert.match((await svc.saveTraining(await as('ana'), { orientation: { attended: 'yes', date: '2999-01-01' } })).error, /valid SMPW Orientation date/);
+    // The date is optional; one question can be answered at a time.
+    assert.equal((await svc.saveTraining(await as('ana'), { training: { attended: 'yes' } })).ok, true);
+    let ana = await repo.getUser('ana');
+    assert.deepEqual([ana.trainingAttended, ana.trainingDate, ana.orientationAttended], ['yes', '', undefined]);
+    assert.equal((await svc.saveTraining(await as('ana'), { orientation: { attended: 'yes', date: '2026-03-14' } })).ok, true);
+    ana = await repo.getUser('ana');
+    assert.deepEqual([ana.trainingAttended, ana.orientationAttended, ana.orientationDate], ['yes', 'yes', '2026-03-14']);
 
-    // "Not yet" tells the Location Keyman, once, and clears any date.
-    assert.equal((await svc.saveTraining(await as('ben'), { attended: 'no', date: '2026-03-14' })).ok, true);
-    assert.equal((await svc.saveTraining(await as('ben'), { attended: 'no' })).ok, true);
+    // A "No" tells the Location Keyman once, naming what is missing, and clears any date.
+    assert.equal((await svc.saveTraining(await as('ben'), { training: { attended: 'no', date: '2026-03-14' }, orientation: { attended: 'no' } })).ok, true);
+    assert.equal((await svc.saveTraining(await as('ben'), { training: { attended: 'no' } })).ok, true);
     const told = (await svc.sync(await as('key'))).notifications.filter((n) => /ben Santos has not attended/.test(n.text));
     assert.equal(told.length, 1);
+    assert.match(told[0].text, /the On-site Training or the SMPW Orientation/);
     assert.equal((await repo.getUser('ben')).trainingDate, '');
-    assert.equal(await asks('ben'), 0, 'answered before the first ask: never asked');
+    assert.equal(await asks('ben'), 0, 'answered both before the first ask: never asked');
 
-    // The profile form saves it too; a date only goes with Yes.
-    const r = await svc.saveUser(await as('cora'), { user: { ...(await repo.getUser('cora')), trainingAttended: 'no', trainingDate: '2026-01-01' } });
+    // The profile form saves them too; a date only goes with Yes.
+    const r = await svc.saveUser(await as('cora'), { user: { ...(await repo.getUser('cora')), trainingAttended: 'no', trainingDate: '2026-01-01', orientationAttended: 'yes', orientationDate: '2026-01-02' } });
     assert.equal(r.ok, true);
-    assert.deepEqual([r.user.trainingAttended, r.user.trainingDate], ['no', '']);
-    assert.equal((await svc.sync(await as('key'))).users.find((u) => u.id === 'cora').trainingAttended, 'no', 'the Location Keyman sees it');
+    assert.deepEqual([r.user.trainingAttended, r.user.trainingDate, r.user.orientationAttended, r.user.orientationDate], ['no', '', 'yes', '2026-01-02']);
+    assert.equal((await svc.sync(await as('key'))).users.find((u) => u.id === 'cora').orientationDate, '2026-01-02', 'the Location Keyman sees it');
   });
 
   test(`${name}: the app reports its version`, async () => {

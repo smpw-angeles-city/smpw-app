@@ -193,7 +193,7 @@ export const store = {
   cancel: (id, reason = '') => change('cancel', { id, reason }),
   setShiftLead: (id, lead) => change('setShiftLead', { id, lead }),
   confirmBooking: (id) => change('confirmBooking', { id }),
-  saveTraining: (attended, date = '') => change('saveTraining', { attended, date }),
+  saveTraining: (answers) => change('saveTraining', answers),
   declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),
   saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
 

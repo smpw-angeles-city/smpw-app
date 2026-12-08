@@ -7,7 +7,8 @@ import { html, todayISO, ageOn, confirmDialog } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING, congregationLabel, isCongregation } from '../shared/rules.js';
 import { CONGREGATIONS } from '../shared/congregations.js';
-import { trainingFields, bindTrainingFields } from './training.js';
+import { trainingFields, bindTrainingFields, readTrainingFields } from './training.js';
+import { PREPARATION } from '../shared/rules.js';
 
 // Volunteers must be 18 or over. Everyone may sign up; only Location Keymen and coordinators see this
 // flag, on the volunteers list, the dashboard and when approving.
@@ -110,7 +111,8 @@ function privacyConsentFields() {
     <fieldset class="privacy">
       <legend>Data privacy consent</legend>
       <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, we keep your name, birthdate, mobile number,
-        e-mail address, congregation and the availability you add to your profile, only to schedule you for SMPW and to contact you
+        e-mail address, congregation, whether you attended the On-site Training and SMPW Orientation, and the availability you add
+        to your profile, only to schedule you for SMPW and to contact you
         about your shifts.</p>
       <details class="small">
         <summary>Who can see it, and your rights</summary>
@@ -220,7 +222,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
   <form id="vol-form" class="form" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
     ${basicsFields(u, mode)}
-    ${mode === 'apply' ? privacyConsentFields() : detailFields(u, mode)}
+    ${mode === 'apply' ? html`${trainingFields(u, { required: true })}${privacyConsentFields()}` : detailFields(u, mode)}
     ${mode === 'manage' ? approvalFields(u, me) : ''}
     <p class="form-error" role="alert" hidden></p>
   </form>`;
@@ -265,9 +267,10 @@ export function readVolunteerForm(form, mode, existing = null) {
     });
   }
   if (mode === 'profile') data.emailNotifications = !!fd.get('emailNotifications');
-  if (mode !== 'apply' && fd.get('trainingAttended')) {
-    data.trainingAttended = get('trainingAttended');
-    data.trainingDate = data.trainingAttended === 'yes' ? get('trainingDate') : '';
+  const prep = readTrainingFields(fd);
+  if (mode === 'apply') data.preparation = prep;
+  else {
+    for (const [key, a] of Object.entries(prep)) Object.assign(data, { [`${key}Attended`]: a.attended, [`${key}Date`]: a.date });
   }
   if (mode === 'manage') {
     data.status = get('status') || 'approved';
@@ -294,6 +297,9 @@ export function readVolunteerForm(form, mode, existing = null) {
   if (data.email && !EMAIL_RE.test(data.email)) errors.push('E-mail address looks incorrect.');
   const isStaff = ['admin', 'keyman'].includes(data.role ?? existing?.role);
   if (!data.congregation && !isStaff) errors.push('Select your congregation.');
+  if (mode === 'apply') {
+    for (const { key, label } of PREPARATION) if (!prep[key]) errors.push(`Answer Yes or No: have you attended the ${label}?`);
+  }
   if (mode === 'apply' && !data.privacyConsent) errors.push('Please tick the data privacy consent to continue.');
   return { data, errors };
 }

@@ -22,6 +22,17 @@ export const DEFAULT_SETTINGS = {
 };
 
 export const SERVING = ['Publisher', 'Regular Pioneer (RP)', 'Elder'];
+
+// What a volunteer is asked about their preparation: each is answered Yes or No, with an optional date
+// (many will not remember it). Stored as <key>Attended ('yes' | 'no' | '' until answered) and <key>Date.
+export const PREPARATION = [
+  { key: 'training', label: 'On-site Training' },
+  { key: 'orientation', label: 'SMPW Orientation' },
+];
+export const PREPARATION_FIELDS = PREPARATION.flatMap(({ key }) => [`${key}Attended`, `${key}Date`]);
+// Questions this volunteer has not answered yet; staff are not asked.
+export const unansweredPreparation = (u) => (u && u.role === 'volunteer' && !['declined', 'inactive'].includes(u.status)
+  ? PREPARATION.filter(({ key }) => !u[`${key}Attended`]) : []);
 export const STATUSES = ['approved', 'pending', 'inactive', 'declined'];
 export const ROLES = ['volunteer', 'keyman', 'admin'];
 // What a volunteer can report after a duty. An incident also goes to the coordinators.
