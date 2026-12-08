@@ -454,3 +454,5 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .cong-picker .cong-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin: 6px 0; }
 .cong-picker legend { font-weight: 600; padding: 0 4px; }
 .cong-table td, .cong-table th { white-space: nowrap; }
+.training-fields.needs-answer { border-left: 3px solid var(--warn); padding-left: 12px; background: var(--warn-bg); border-radius: var(--radius-sm); }
+.training-card { border-left: 4px solid var(--warn); }

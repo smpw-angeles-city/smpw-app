@@ -1,5 +1,6 @@
 import { html, raw, initials, toISO, fromISO, startOfWeek } from './utils.js';
 import { store, platform } from './store.js';
+import { needsTrainingAnswer, openTrainingPrompt } from './views/training.js';
 import { startPush } from './push.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView, applyView } from './views/login.js';
@@ -95,6 +96,7 @@ function historyNeeded(path, params) {
 }
 
 let renderSeq = 0;
+let trainingAskedFor = ''; // the training prompt shows once per app start
 async function render() {
   const seq = ++renderSeq;
   const app = document.getElementById('app');
@@ -144,6 +146,10 @@ async function render() {
   ROUTES[path].view(view, params);
   document.title = `${ROUTES[path].label} · SMPW Angeles City`;
   window.scrollTo(0, prevScroll);
+  if (needsTrainingAnswer(me) && trainingAskedFor !== me.id) {
+    trainingAskedFor = me.id;
+    openTrainingPrompt(render);
+  }
 
   const sidebar = app.querySelector('#sidebar');
   const toggle = (open) => app.querySelector('.app-shell').classList.toggle('nav-open', open);

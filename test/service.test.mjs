@@ -408,6 +408,36 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.sync(await as('ana'))).congregationContacts, undefined);
   });
 
+  test(`${name}: on-site training answer`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    // Asked once in the notification list, only while unanswered, and only for volunteers.
+    const asks = async (who) => (await svc.sync(await as(who))).notifications.filter((n) => /on-site training/.test(n.text)).length;
+    assert.equal(await asks('ana'), 1);
+    assert.equal(await asks('ana'), 1, 'not asked twice');
+    assert.equal(await asks('key'), 0);
+
+    assert.match((await svc.saveTraining(await as('ana'), { attended: 'maybe' })).error, /Yes or Not yet/);
+    assert.match((await svc.saveTraining(await as('ana'), { attended: 'yes', date: '2999-01-01' })).error, /valid date/);
+    assert.equal((await svc.saveTraining(await as('ana'), { attended: 'yes' })).ok, true, 'the date is optional');
+    assert.deepEqual([(await repo.getUser('ana')).trainingAttended, (await repo.getUser('ana')).trainingDate], ['yes', '']);
+    assert.equal((await svc.saveTraining(await as('ana'), { attended: 'yes', date: '2026-03-14' })).ok, true);
+    assert.equal((await repo.getUser('ana')).trainingDate, '2026-03-14');
+
+    // "Not yet" tells the Location Keyman, once, and clears any date.
+    assert.equal((await svc.saveTraining(await as('ben'), { attended: 'no', date: '2026-03-14' })).ok, true);
+    assert.equal((await svc.saveTraining(await as('ben'), { attended: 'no' })).ok, true);
+    const told = (await svc.sync(await as('key'))).notifications.filter((n) => /ben Santos has not attended/.test(n.text));
+    assert.equal(told.length, 1);
+    assert.equal((await repo.getUser('ben')).trainingDate, '');
+    assert.equal(await asks('ben'), 0, 'answered before the first ask: never asked');
+
+    // The profile form saves it too; a date only goes with Yes.
+    const r = await svc.saveUser(await as('cora'), { user: { ...(await repo.getUser('cora')), trainingAttended: 'no', trainingDate: '2026-01-01' } });
+    assert.equal(r.ok, true);
+    assert.deepEqual([r.user.trainingAttended, r.user.trainingDate], ['no', '']);
+    assert.equal((await svc.sync(await as('key'))).users.find((u) => u.id === 'cora').trainingAttended, 'no', 'the Location Keyman sees it');
+  });
+
   test(`${name}: the app reports its version`, async () => {
     const { svc, as, repo, setNow } = await world(makeRepo);
     assert.match((await svc.reportClient(await as('ana'), { platform: 'windows', version: '1' })).error, /Invalid app/);

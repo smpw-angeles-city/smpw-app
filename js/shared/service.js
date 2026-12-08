@@ -12,11 +12,15 @@ const fail = (error) => ({ ok: false, error });
 const NOT_ALLOWED = 'You do not have permission to do that.';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const AVAIL = ['M', 'A', 'E', 'H', 'F', 'NA'];
+// Has the volunteer attended the SMPW on-site training (orientation)? '' until they answer; the date is
+// optional, since many will not remember it.
+const TRAINING_ANSWERS = ['yes', 'no'];
+const needsTrainingAnswer = (u) => u.role === 'volunteer' && !['declined', 'inactive'].includes(u.status) && !u.trainingAttended;
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
-  'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications'];
+  'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications', 'trainingAttended', 'trainingDate'];
 const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
 const ADMIN_FIELDS = ['role', 'locationIds'];
 
@@ -30,6 +34,11 @@ function cleanField(k, v) {
   if (k === 'locationIds') return list(v);
   if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
   if (k === 'emailNotifications') return v !== false;
+  if (k === 'trainingAttended') return TRAINING_ANSWERS.includes(v) ? v : '';
+  if (k === 'trainingDate') {
+    const d = text(v, 10);
+    return isValidDate(d) && d >= '2000-01-01' && d <= todayManila(Date.now()) ? d : '';
+  }
   if (k === 'email') return text(v).toLowerCase();
   if (k === 'middleInitial') return text(v, 1).toUpperCase();
   if (k === 'notes') return text(v, 1000);
@@ -193,6 +202,12 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         const loc = locations.find((l) => l.id === b.locationId);
         if (!loc) continue;
         await remind(b, loc);
+      }
+      // Asked once in the notification list; the app also prompts at start until it is answered.
+      if (needsTrainingAnswer(actor) && !actor.trainingAskedAt) {
+        await notify(actor.id, 'Have you attended the SMPW on-site training? Please answer in My Profile, so we can schedule you for one if not.', 'profile');
+        actor = { ...actor, trainingAskedAt: stamp() };
+        await repo.putUser(actor, actor.email || '');
       }
       const [users, notifications] = await Promise.all([repo.listUsers(), repo.listNotifications(actor.id)]);
       // Everyone signed in gets the Location Keymen' names and mobile numbers, so they know whom to call.
@@ -384,6 +399,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         rec[k] = v;
       }
       if (rec.locationIds?.length) rec.locationIds = rec.locationIds.filter((id) => locations.some((l) => l.id === id));
+      if (rec.trainingAttended !== 'yes') rec.trainingDate = '';
       const err = validatePerson(rec);
       if (err) return fail(err);
       finishPerson(rec, locations);
@@ -571,6 +587,24 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     async markAllRead({ actor }) {
       if (!actor) return fail(NOT_ALLOWED);
       await repo.putUser({ ...actor, notifReadAt: stamp() }, actor.email || '');
+      return { ok: true };
+    },
+
+    // The answer to the on-site training question. "Not yet" is passed on to the Location Keymen, who
+    // schedule an orientation.
+    async saveTraining({ actor }, { attended, date } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (!TRAINING_ANSWERS.includes(attended)) return fail('Please answer Yes or Not yet.');
+      const trainingDate = attended === 'yes' ? cleanField('trainingDate', date) : '';
+      if (attended === 'yes' && date && !trainingDate) return fail('Enter a valid date, not in the future, or leave it empty.');
+      const before = actor.trainingAttended;
+      await repo.putUser({ ...actor, trainingAttended: attended, trainingDate, trainingAnsweredAt: stamp() }, actor.email || '');
+      if (attended === 'no' && before !== 'no') {
+        const users = await repo.listUsers();
+        for (const k of managersOf(users, actor.homeLocationId).filter((u) => u.role === 'keyman' && u.status === 'approved' && u.id !== actor.id)) {
+          await notify(k.id, `${actor.name} has not attended the on-site training yet.`, 'volunteers?training=no');
+        }
+      }
       return { ok: true };
     },
 

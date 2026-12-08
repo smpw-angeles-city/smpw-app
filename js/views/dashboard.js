@@ -6,6 +6,7 @@ import { refresh, navigate } from '../router.js';
 import { openShift, availableFor } from './shift.js';
 import { needsAvailability, minorTag, approveAllowed } from './forms.js';
 import { congregationLabel } from '../shared/rules.js';
+import { needsTrainingAnswer, openTrainingPrompt } from './training.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -66,6 +67,16 @@ function volunteerDashboard(me) {
 
   const home = store.location(me.homeLocationId);
   const contacts = home?.contacts?.length ? home.contacts : (home?.keyPersons || []).map((name) => ({ name, mobile: '' }));
+  const trainingCard = needsTrainingAnswer(me) ? html`
+    <div class="card status-card info training-card">
+      <h2>Have you attended the on-site training?</h2>
+      <p>Please tell us, so your Location Keyman can schedule you for the SMPW orientation if you have not attended yet.</p>
+      <button class="btn btn-primary" data-training>Answer now</button>
+    </div>` : me.trainingAttended === 'no' ? html`
+    <div class="card status-card info">
+      <h2>On-site training</h2>
+      <p>You have not attended the on-site training yet. Your Location Keyman will schedule you for one. Attended already? Update it in <a href="#/profile">My Profile</a>.</p>
+    </div>` : '';
   const detailsCard = needsAvailability(me) ? html`
     <div class="card status-card info">
       <h2>Add your availability</h2>
@@ -75,6 +86,7 @@ function volunteerDashboard(me) {
 
   return html`
     ${statusCard}
+    ${trainingCard}
     ${detailsCard}
     <div class="kpis">
       ${kpi('Upcoming shifts', upcoming.length)}
@@ -213,6 +225,7 @@ export function dashboardView(root) {
     ${store.isManager(me) ? managerDashboard(me) : volunteerDashboard(me)}`);
 
   root.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-training]')) return openTrainingPrompt(refresh);
     const open = e.target.closest('[data-open]');
     if (open) {
       const [loc, date, slot] = open.dataset.open.split('|');

@@ -7,6 +7,7 @@ import { html, todayISO, ageOn, confirmDialog } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING, congregationLabel, isCongregation } from '../shared/rules.js';
 import { CONGREGATIONS } from '../shared/congregations.js';
+import { trainingFields, bindTrainingFields } from './training.js';
 
 // Volunteers must be 18 or over. Everyone may sign up; only Location Keymen and coordinators see this
 // flag, on the volunteers list, the dashboard and when approving.
@@ -149,6 +150,7 @@ function detailFields(u, mode) {
       </div>
       <p class="hint">Seen only by you, your Location Keyman and the coordinators.</p>
     </fieldset>
+    ${trainingFields(u)}
 ${mode === 'profile' ? html`
     <fieldset>
       <legend>Notifications</legend>
@@ -225,6 +227,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 }
 
 export function bindVolunteerForm(form) {
+  bindTrainingFields(form);
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {
     const n = normalizePHMobile(mobile.value);
@@ -262,6 +265,10 @@ export function readVolunteerForm(form, mode, existing = null) {
     });
   }
   if (mode === 'profile') data.emailNotifications = !!fd.get('emailNotifications');
+  if (mode !== 'apply' && fd.get('trainingAttended')) {
+    data.trainingAttended = get('trainingAttended');
+    data.trainingDate = data.trainingAttended === 'yes' ? get('trainingDate') : '';
+  }
   if (mode === 'manage') {
     data.status = get('status') || 'approved';
     data.s73ApprovedDate = get('s73ApprovedDate');
