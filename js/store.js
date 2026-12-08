@@ -196,6 +196,9 @@ export const store = {
   declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),
   saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
 
+  // Each congregation's number and jwpub.org e-mail; the server sends them to coordinators only.
+  congregationContacts() { return snap.congregationContacts || {}; },
+
   // ---------- Notifications ----------
   notifications() { return snap.notifications; },
   unreadCount() { return snap.notifications.filter((n) => !n.read).length; },

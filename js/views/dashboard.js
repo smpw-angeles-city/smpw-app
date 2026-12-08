@@ -5,6 +5,7 @@ import { store } from '../store.js';
 import { refresh, navigate } from '../router.js';
 import { openShift, availableFor } from './shift.js';
 import { needsAvailability, minorTag, approveAllowed } from './forms.js';
+import { congregationLabel } from '../shared/rules.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -157,7 +158,7 @@ function managerDashboard(me) {
       <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
       <ul class="simple-list">
         ${pending.map((u) => html`<li>
-          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${u.congregation} · ${u.mobile || u.email}</small></span>
+          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${congregationLabel(u.congregation)} · ${u.mobile || u.email}</small></span>
           <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
         </li>`)}
       </ul>

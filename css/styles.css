@@ -451,3 +451,6 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .shift-row .confirm-actions { flex-basis: 100%; justify-content: flex-end; }
 .confirm-box .actions { margin-top: 10px; }
 .app-version { color: #b9d4f5; font-size: .72rem; text-align: center; }
+.cong-picker .cong-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin: 6px 0; }
+.cong-picker legend { font-weight: 600; padding: 0 4px; }
+.cong-table td, .cong-table th { white-space: nowrap; }

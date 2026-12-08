@@ -1,7 +1,7 @@
 import { html, toISO, fromISO, slotHours, slotLabel, slotStart, download, toCSV, fmtDate } from '../utils.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
-import { REPORT_LABEL } from '../shared/rules.js';
+import { REPORT_LABEL, congregationLabel } from '../shared/rules.js';
 
 export function reportsView(root, params) {
   const me = store.current();
@@ -38,7 +38,7 @@ export function reportsView(root, params) {
     p.shifts++; p.hours += h;
     byPerson.set(u.id, p);
     const key = u.congregation || '(none)';
-    const c = byCong.get(key) || { name: key, people: new Set(), hours: 0 };
+    const c = byCong.get(key) || { name: u.congregation ? congregationLabel(u.congregation) : key, people: new Set(), hours: 0 };
     c.people.add(u.id); c.hours += h;
     byCong.set(key, c);
   }
@@ -87,7 +87,7 @@ export function reportsView(root, params) {
         <h2>Publishers</h2>
         ${people.length ? html`<div class="table-scroll"><table class="data-table">
           <thead><tr><th>Name</th><th>Congregation</th><th class="num">Shifts</th><th class="num">Hours</th></tr></thead>
-          <tbody>${people.map((p) => html`<tr><td>${p.u.name}</td><td>${p.u.congregation || '—'}</td><td class="num">${p.shifts}</td><td class="num">${p.hours}</td></tr>`)}</tbody>
+          <tbody>${people.map((p) => html`<tr><td>${p.u.name}</td><td>${p.u.congregation ? congregationLabel(p.u.congregation) : '—'}</td><td class="num">${p.shifts}</td><td class="num">${p.hours}</td></tr>`)}</tbody>
         </table></div>` : html`<p class="muted">No bookings this month.</p>`}
       </section>
       <section class="card">

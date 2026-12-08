@@ -7,6 +7,9 @@ import { createService } from '../js/shared/service.js';
 import { addDaysISO, dayOfWeek, slotStartMs, todayManila } from '../js/shared/dates.js';
 import { renderMail } from '../backend/src/ses.js';
 
+// Two congregations from the official list, standing in for the two home locations' congregations.
+const MOLAVE = 'Belen Homesite - Angeles City PAM';
+const BAYAN = 'South Maimpis - San Fernando City PAM';
 const SLOT = '09:00-11:00';
 const NOW = Date.parse('2026-12-07T00:00:00Z'); // Monday 08:00 in Manila
 const TODAY = todayManila(NOW);
@@ -38,7 +41,7 @@ async function dynamo() {
 
 const person = (id, extra = {}) => ({
   id, firstName: id, lastName: 'Santos', name: `${id} Santos`, email: `${id}@example.com`, mobile: '0917 000 0000',
-  role: 'volunteer', status: 'approved', congregation: 'Molave', homeLocationId: 'tdm', locationIds: [], notes: 'private note', ...extra,
+  role: 'volunteer', status: 'approved', congregation: MOLAVE, homeLocationId: 'tdm', locationIds: [], notes: 'private note', ...extra,
 });
 
 async function world(makeRepo, { selfBooking = true, push = null, mail = null } = {}) {
@@ -48,14 +51,14 @@ async function world(makeRepo, { selfBooking = true, push = null, mail = null } 
   const days = [0, 1, 2, 3, 4, 5, 6];
   const loc = (id, extra = {}) => ({ id, name: id.toUpperCase(), days, slots: ['07:00-09:00', SLOT, '10:00-12:00'], capacity: 2, minPerShift: 2, congregations: [], keyPersons: [], closures: [], active: true, ...extra });
   await repo.putSettings({ selfBooking });
-  await repo.putLocation(loc('tdm', { congregations: ['Molave'] }));
-  await repo.putLocation(loc('cpm', { congregations: ['Bayan'] }));
+  await repo.putLocation(loc('tdm', { congregations: [MOLAVE] }));
+  await repo.putLocation(loc('cpm', { congregations: [BAYAN] }));
   await repo.putLocation(loc('ncc', { openToAll: true }));
   const people = {
     admin: person('admin', { role: 'admin', congregation: '', homeLocationId: null }),
     key: person('key', { role: 'keyman', congregation: '', homeLocationId: 'tdm', locationIds: ['tdm'] }),
     ana: person('ana'), ben: person('ben'), cora: person('cora'),
-    dan: person('dan', { congregation: 'Bayan', homeLocationId: 'cpm' }),
+    dan: person('dan', { congregation: BAYAN, homeLocationId: 'cpm' }),
     pat: person('pat', { status: 'pending' }),
   };
   for (const u of Object.values(people)) assert.deepEqual(await repo.putUser(u, ''), { ok: true });
@@ -100,7 +103,7 @@ for (const [name, makeRepo] of backends) {
     assert.equal(ana.settings.selfBooking, false);
     assert.deepEqual(ana.locations.find((l) => l.id === 'tdm').contacts, [{ name: 'key Santos', mobile: '0917 000 0000' }]);
     assert.deepEqual(ana.locations.find((l) => l.id === 'ncc').contacts, []);
-    const r = await svc.saveUser(await as('ana'), { user: { id: 'ana', firstName: 'ana', lastName: 'Santos', congregation: 'Molave', servingAs: ['Elder', 'Bethel family member'], languages: 'x' } });
+    const r = await svc.saveUser(await as('ana'), { user: { id: 'ana', firstName: 'ana', lastName: 'Santos', congregation: MOLAVE, servingAs: ['Elder', 'Bethel family member'], languages: 'x' } });
     assert.deepEqual([r.user.servingAs, r.user.languages], [['Elder'], undefined], 'only the listed ways of serving; removed fields are not stored');
   });
 
@@ -161,18 +164,18 @@ for (const [name, makeRepo] of backends) {
     const { svc, as, repo } = await world(makeRepo);
     const edit = async (who, user) => svc.saveUser(await as(who), { user });
 
-    let r = await edit('ana', { id: 'ana', firstName: 'Ana', lastName: 'Santos', congregation: 'Molave', role: 'admin', status: 'inactive', email: 'x@example.com', notes: 'mine' });
+    let r = await edit('ana', { id: 'ana', firstName: 'Ana', lastName: 'Santos', congregation: MOLAVE, role: 'admin', status: 'inactive', email: 'x@example.com', notes: 'mine' });
     assert.equal(r.ok, true);
     assert.deepEqual([r.user.role, r.user.status, r.user.email, r.user.notes, r.user.firstName], ['volunteer', 'approved', 'ana@example.com', 'private note', 'Ana']);
     assert.match((await edit('ana', { id: 'ben', firstName: 'X', lastName: 'Y' })).error, /permission/);
-    assert.match((await edit('key', { id: 'dan', firstName: 'X', lastName: 'Y', congregation: 'Bayan' })).error, /permission/);
+    assert.match((await edit('key', { id: 'dan', firstName: 'X', lastName: 'Y', congregation: BAYAN })).error, /permission/);
     assert.match((await edit('key', { id: 'admin', firstName: 'X', lastName: 'Y' })).error, /permission/);
-    r = await edit('key', { id: 'ben', firstName: 'ben', lastName: 'Santos', congregation: 'Molave', role: 'admin', notes: 'reliable' });
+    r = await edit('key', { id: 'ben', firstName: 'ben', lastName: 'Santos', congregation: MOLAVE, role: 'admin', notes: 'reliable' });
     assert.deepEqual([r.ok, r.user.role, r.user.notes], [true, 'volunteer', 'reliable']);
-    assert.match((await edit('key', { firstName: 'New', lastName: 'Person', congregation: 'Bayan' })).error, /do not look after/);
-    r = await edit('key', { firstName: 'New', lastName: 'Person', congregation: 'Molave', email: 'ana@example.com' });
+    assert.match((await edit('key', { firstName: 'New', lastName: 'Person', congregation: BAYAN })).error, /do not look after/);
+    r = await edit('key', { firstName: 'New', lastName: 'Person', congregation: MOLAVE, email: 'ana@example.com' });
     assert.match(r.error, /already uses this e-mail/);
-    r = await edit('key', { firstName: 'New', lastName: 'Person', congregation: 'Molave', email: 'New@Example.com' });
+    r = await edit('key', { firstName: 'New', lastName: 'Person', congregation: MOLAVE, email: 'New@Example.com' });
     assert.deepEqual([r.ok, r.user.status, r.user.homeLocationId, r.user.email], [true, 'approved', 'tdm', 'new@example.com']);
     assert.equal((await repo.getUserByEmail('new@example.com')).id, r.user.id);
 
@@ -192,7 +195,7 @@ for (const [name, makeRepo] of backends) {
 
   test(`${name}: sign-up, approval and deactivation`, async () => {
     const { svc, as, repo } = await world(makeRepo);
-    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: 'Molave', email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true };
+    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: MOLAVE, email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true };
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, privacyConsent: false } })).error, /consent/);
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '' } })).error, /birthdate/);
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '2999-01-01' } })).error, /birthdate/);
@@ -322,7 +325,7 @@ for (const [name, makeRepo] of backends) {
     // Sign-up alerts, Shift Keyman and reports stay in the app.
     mails.length = 0;
     await svc.submitApplication({ actor: null, email: 'nina@example.com' }, {
-      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: 'Molave', privacyConsent: true },
+      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: MOLAVE, privacyConsent: true },
     });
     assert.equal(mails.length, 0);
 
@@ -383,6 +386,26 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.book(await as('admin'), { ...tomorrow, locationId: 'ncc', userId: 'dan' })).ok, true);
     await svc.sendReminders();
     assert.match(mails.at(-1).text, /^Reminder: .*Please confirm it in My Shifts\.$/);
+  });
+
+  test(`${name}: congregations come from the official list`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const data = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', privacyConsent: true };
+    assert.match((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: 'Molave' } })).error, /from the list/);
+    assert.equal((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: BAYAN } })).ok, true);
+    assert.match((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), congregation: 'Somewhere' } })).error, /from the list/);
+
+    // A location keeps only official names, as many as are ticked.
+    const official = (await import('../js/shared/congregations.js')).CONGREGATIONS.map((c) => c.name);
+    const r = await svc.saveLocation(await as('admin'), { location: { id: 'tdm', name: 'TDM', slots: [SLOT], congregations: [...official, 'Molave', BAYAN] } });
+    assert.equal(r.ok, true);
+    assert.equal((await repo.getLocation('tdm')).congregations.length, official.length);
+
+    // Numbers and e-mails reach coordinators only.
+    await repo.putCongregationContacts({ [BAYAN]: { number: '12345', email: 'test@example.org' } });
+    assert.equal((await svc.sync(await as('admin'))).congregationContacts[BAYAN].number, '12345');
+    assert.equal((await svc.sync(await as('key'))).congregationContacts, undefined);
+    assert.equal((await svc.sync(await as('ana'))).congregationContacts, undefined);
   });
 
   test(`${name}: the app reports its version`, async () => {

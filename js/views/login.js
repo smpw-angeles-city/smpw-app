@@ -2,11 +2,12 @@ import { html, toast, busy } from '../utils.js';
 import { store } from '../store.js';
 import { volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors } from './forms.js';
 import { navigate } from '../router.js';
+import { congregationLabel } from '../shared/rules.js';
 
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
 
 function profileButton(u) {
-  const loc = u.role === 'keyman' ? store.location(u.locationIds?.[0])?.name : u.congregation;
+  const loc = u.role === 'keyman' ? store.location(u.locationIds?.[0])?.name : congregationLabel(u.congregation, { section: false });
   return html`
     <button class="profile-pick" data-login="${u.id}">
       <span class="avatar sm">${u.name.split(' ').map((p) => p[0]).slice(0, 2).join('')}</span>

@@ -1,5 +1,6 @@
 import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
 import { store } from '../store.js';
+import { congregationLabel } from '../shared/rules.js';
 import { navigate, refresh } from '../router.js';
 import {
   volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
@@ -68,7 +69,7 @@ export function volunteersView(root, params) {
     .filter((u) => !f.status || u.status === f.status)
     .filter((u) => !f.loc || u.homeLocationId === f.loc)
     .filter((u) => inAgeGroup(ageOf(u), f.age))
-    .filter((u) => !f.q || `${u.name} ${u.congregation} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
+    .filter((u) => !f.q || `${u.name} ${congregationLabel(u.congregation)} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
     .sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || a.name.localeCompare(b.name));
 
   const stats = (u) => {
@@ -110,7 +111,7 @@ export function volunteersView(root, params) {
             return html`<tr>
               <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${ROLE_LABEL[u.role]}</span>` : ''}
                 <small class="block">${u.mobile || u.email || ''}</small></td>
-              <td>${u.congregation || '—'}</td>
+              <td>${u.congregation ? congregationLabel(u.congregation) : '—'}</td>
               <td class="num">${ageOf(u) ?? '—'}${minorTag(u)}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>

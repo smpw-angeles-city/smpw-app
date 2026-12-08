@@ -4,7 +4,7 @@ import {
   whatsappLink, copyText, download, buildICS, DAY_NAMES,
 } from '../utils.js';
 import { store } from '../store.js';
-import { REPORT_KINDS, REPORT_LABEL } from '../shared/rules.js';
+import { REPORT_KINDS, REPORT_LABEL, congregationLabel } from '../shared/rules.js';
 
 // Does the volunteer's stated availability cover this day/slot?
 export function availableFor(u, date, slot) {
@@ -121,7 +121,7 @@ export function openShift(locId, date, slot, onChange) {
         return html`<li>
           <span class="avatar sm">${u.name.split(' ').map((p) => p[0]).slice(0, 2).join('')}</span>
           <span class="grow"><strong>${u.name}</strong>${u.id === me.id ? html` <span class="tag">You</span>` : ''}${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}${(manage || leads) && !past ? confirmTag(b) : ''}
-            <small>${u.congregation || ''}${showContacts && u.mobile ? ` · ${u.mobile}` : ''}</small></span>
+            <small>${congregationLabel(u.congregation, { section: false })}${showContacts && u.mobile ? ` · ${u.mobile}` : ''}</small></span>
           ${manage ? html`<button class="btn btn-sm" data-lead="${b.id}">${b.lead ? 'Unset Shift Keyman' : 'Make Shift Keyman'}</button>` : ''}
           ${!past && (manage || (u.id === me.id && !b.awaiting)) ? html`<button class="btn btn-sm btn-ghost-danger" data-remove="${b.id}">${u.id === me.id ? 'Cancel' : 'Remove'}</button>` : ''}
         </li>`;
@@ -159,7 +159,7 @@ export function openShift(locId, date, slot, onChange) {
       <h3 class="section-title">Assign a volunteer</h3>
       <div class="assign-row">
         <select id="assign-user">
-          ${candidates.map(({ u, avail }) => html`<option value="${u.id}">${avail ? '✓ ' : ''}${u.name} – ${u.congregation || 'Location Keyman'}</option>`)}
+          ${candidates.map(({ u, avail }) => html`<option value="${u.id}">${avail ? '✓ ' : ''}${u.name} – ${u.congregation ? congregationLabel(u.congregation, { section: false }) : 'Location Keyman'}</option>`)}
         </select>
         <button class="btn btn-primary" data-assign>Assign</button>
       </div>

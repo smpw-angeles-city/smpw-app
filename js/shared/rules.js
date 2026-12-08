@@ -1,5 +1,17 @@
 // Permission and booking rules shared by the browser and the server. Pure functions over plain records.
 import { addDaysISO, dayOfWeek, fmtDate, slotLabel, slotStartMs, slotsOverlap, todayManila, weekStartISO } from './dates.js';
+import { CONGREGATIONS } from './congregations.js';
+
+// Congregations come only from the official list. A stored congregation is the official name, e.g.
+// "South Maimpis - San Fernando City PAM"; people see it as "South Maimpis - San Fernando City - PM-03".
+const CONGREGATION_BY_NAME = new Map(CONGREGATIONS.map((c) => [c.name, c]));
+export const isCongregation = (name) => CONGREGATION_BY_NAME.has(name);
+export function congregationLabel(name, { section = true } = {}) {
+  const c = CONGREGATION_BY_NAME.get(name);
+  if (!c) return name || '';
+  const parts = [c.name.replace(/\s+-\s+.*$/, ''), c.city.replace(/\s*\(.*\)\s*$/, '')];
+  return (section ? [...parts, c.section] : parts).join(' - ');
+}
 
 export const DEFAULT_SETTINGS = {
   selfBooking: false, // off: only Location Keymen and coordinators put people on shifts

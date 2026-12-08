@@ -11,6 +11,8 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
   return {
     async getSettings() { return copy(getDb().settings); },
     async putSettings(s) { getDb().settings = copy(s); done(); },
+    async getCongregationContacts() { return copy(getDb().congregationContacts ?? null); },
+    async putCongregationContacts(c) { getDb().congregationContacts = copy(c); done(); },
 
     async listLocations() { return copy(getDb().locations); },
     async getLocation(id) { return copy(getDb().locations.find((l) => l.id === id) || null); },

@@ -5,7 +5,8 @@
 // and circuit overseer, and the app only records that the application was approved and when.
 import { html, todayISO, ageOn, confirmDialog } from '../utils.js';
 import { store } from '../store.js';
-import { SERVING } from '../shared/rules.js';
+import { SERVING, congregationLabel, isCongregation } from '../shared/rules.js';
+import { CONGREGATIONS } from '../shared/congregations.js';
 
 // Volunteers must be 18 or over. Everyone may sign up; only Location Keymen and coordinators see this
 // flag, on the volunteers list, the dashboard and when approving.
@@ -47,20 +48,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Users created before middle initials stored a middle name.
 export const middleInitialOf = (u) => (u.middleInitial || u.middleName || '').trim().charAt(0).toUpperCase();
 
+// The official list only, grouped and sorted by circuit section.
+export const SECTIONS = [...new Set(CONGREGATIONS.map((c) => c.section))];
 function congregationSelect(value) {
-  const locations = store.locations();
-  const known = locations.some((l) => l.congregations.includes(value));
   return html`
     <select name="congregation" required>
       <option value="">Select congregation…</option>
-      ${locations.filter((l) => l.congregations.length).map((l) => html`
-        <optgroup label="${l.name}">
-          ${l.congregations.map((c) => html`<option ${sel(c === value)}>${c}</option>`)}
+      ${value && !isCongregation(value) ? html`<option value="" selected disabled>${value} (not on the official list: please choose again)</option>` : ''}
+      ${SECTIONS.map((s) => html`
+        <optgroup label="${s}">
+          ${CONGREGATIONS.filter((c) => c.section === s).map((c) => html`<option value="${c.name}" ${sel(c.name === value)}>${congregationLabel(c.name)}</option>`)}
         </optgroup>`)}
-      <optgroup label="Other (TL3 / TL4 / TL5)">
-        ${value && !known ? html`<option selected>${value}</option>` : ''}
-        <option value="__other">Other congregation…</option>
-      </optgroup>
     </select>`;
 }
 
@@ -101,7 +99,6 @@ function basicsFields(u, mode) {
       <legend>Congregation</legend>
       <div class="grid-2">
         <label>Congregation *${congregationSelect(u.congregation)}</label>
-        <label class="other-cong" hidden>Congregation name *<input name="otherCongregation"></label>
       </div>
       ${apply ? '' : html`<p class="hint">The congregation determines the home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>`}
     </fieldset>`;
@@ -228,13 +225,6 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 }
 
 export function bindVolunteerForm(form) {
-  const congSel = form.querySelector('select[name=congregation]');
-  const other = form.querySelector('.other-cong');
-  const sync = () => {
-    other.hidden = congSel.value !== '__other';
-  };
-  congSel.addEventListener('change', sync);
-  sync();
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {
     const n = normalizePHMobile(mobile.value);
@@ -249,8 +239,7 @@ export function bindVolunteerForm(form) {
 export function readVolunteerForm(form, mode, existing = null) {
   const fd = new FormData(form);
   const get = (k) => String(fd.get(k) ?? '').trim();
-  let congregation = get('congregation');
-  if (congregation === '__other') congregation = get('otherCongregation');
+  const congregation = get('congregation');
   const rawMobile = get('mobile');
   const mobile = normalizePHMobile(rawMobile);
   const data = {

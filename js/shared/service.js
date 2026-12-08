@@ -5,7 +5,7 @@
 import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  homeLocationFor, isManager, shiftNeeds, shiftText,
+  homeLocationFor, isCongregation, isManager, shiftNeeds, shiftText,
 } from './rules.js';
 
 const fail = (error) => ({ ok: false, error });
@@ -151,6 +151,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     if (!rec.firstName || !rec.lastName) return 'Enter the first and last name.';
     if (rec.email && !EMAIL_RE.test(rec.email)) return 'E-mail address looks incorrect.';
     if (!rec.congregation && rec.role === 'volunteer') return 'Select the congregation.';
+    if (rec.congregation && !isCongregation(rec.congregation)) return 'Choose the congregation from the list.';
     return null;
   }
 
@@ -234,7 +235,10 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         else if (onShifts.has(u.id)) people.push(callable.has(u.id) ? withContact(publicCard(u), u) : publicCard(u));
       }
       const readAt = actor.notifReadAt || '';
+      // Each congregation's number and jwpub.org e-mail: for coordinators only.
+      const extra = actor.role === 'admin' ? { congregationContacts: (await repo.getCongregationContacts()) || {} } : {};
       return {
+        ...extra,
         ok: true, me: selfView(actor), email: actor.email || '', settings, locations: visibleLocs.map(withContacts),
         users: people, bookings, bookingsFrom: start,
         notifications: notifications.map((n) => ({ ...n, read: n.createdAt <= readAt })),
@@ -457,7 +461,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         name: text(input.name), address: text(input.address), notes: text(input.notes),
         days: [...new Set((Array.isArray(input.days) ? input.days : []).map(Number).filter((d) => d >= 0 && d <= 6))],
         slots, capacity: int(input.capacity, 1, 10, 1), minPerShift: int(input.minPerShift, 1, 10, 1),
-        keyPersons: list(input.keyPersons), congregations: list(input.congregations), openToAll: !!input.openToAll,
+        keyPersons: list(input.keyPersons), congregations: [...new Set((Array.isArray(input.congregations) ? input.congregations : []).filter(isCongregation))], openToAll: !!input.openToAll,
         special: !!input.special,
       };
       rec.events = existing?.events || [];

@@ -1,9 +1,12 @@
-// Sample data for the demo and for local development. Locations and congregations follow the SMPW
-// Angeles City key-person sheet; every person named here is fictional.
+// Sample data for the demo and for local development. Congregations come from the official list; the
+// locations and every person named here are fictional.
 import { addDaysISO, dayOfWeek, slotsOverlap, todayManila, weekStartISO } from './shared/dates.js';
 import { DEFAULT_SETTINGS, bookingId } from './shared/rules.js';
+import { CONGREGATIONS } from './shared/congregations.js';
 
-export const DATA_VERSION = 3;
+const section = (s) => CONGREGATIONS.filter((c) => c.section === s).map((c) => c.name);
+
+export const DATA_VERSION = 4;
 
 export const DEFAULT_SLOTS = ['07:00-09:00', '09:00-11:00', '14:00-16:00', '16:00-18:00'];
 
@@ -12,26 +15,25 @@ export const LOCATIONS = [
     id: 'tdm',
     name: 'Tarlac Downtown Market',
     keyPersons: ['Andres Villanueva', 'Marco Delgado'],
-    congregations: ['Aguso', 'Balete East', 'Balete West', 'Care', 'Dolores Tarlac', 'Maliwalo', 'Matatalaib',
-      'Molave', 'Poblacion', 'San Miguel', 'Sapang Tagalog', 'Burot', 'Murcia'],
+    congregations: section('PM-01'),
   },
   {
     id: 'cpm',
     name: 'Capas Public Market',
     keyPersons: ['Benjamin Soriano', 'Joshua Ramos'],
-    congregations: ['Bayan', 'Doña Lutgarda', 'Madera', 'Mt. View', 'New Clark City', "O'donnel", 'Central', 'Manga'],
+    congregations: section('PM-02'),
   },
   {
     id: 'cmh',
     name: 'Concepcion Municipal Hall',
     keyPersons: ['Samuel Medina', 'Tomas Aguilar'],
-    congregations: ['Yanca', 'Green Village', 'Rose Park', 'Sta. Rosa', 'Jefmin', 'Caluluan', 'Pando', 'Comillas', 'Parang'],
+    congregations: section('PM-03'),
   },
   {
     id: 'psau',
     name: 'Pampanga State Agricultural University',
     keyPersons: ['Nathan Robles'],
-    congregations: ['San Nicolas', 'Marvea', 'Northwest', 'Sta. Lucia', 'Bamban', 'Dolores Magalang', 'Escaler'],
+    congregations: [...section('PM-04'), ...section('TL-03')],
   },
   {
     id: 'ncc',
@@ -39,7 +41,7 @@ export const LOCATIONS = [
     keyPersons: ['Elias Cortez'],
     congregations: [],
     openToAll: true,
-    note: 'All congregations in TL3, TL4 & TL5',
+    note: 'Open to all congregations',
   },
 ];
 
@@ -129,7 +131,7 @@ export function buildSeed() {
     }
   }
   // Two self-registered applicants awaiting approval.
-  for (const cong of ['Molave', 'Rose Park']) {
+  for (const cong of [section('PM-01')[0], section('PM-03')[1]]) {
     const p = person(rand, n++, cong);
     users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'self', locationIds: [], privacyConsent: true, privacyConsentAt: now, createdAt: now, ...p });
   }

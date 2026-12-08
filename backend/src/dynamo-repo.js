@@ -2,6 +2,7 @@
 //
 //   pk            sk                              holds
 //   CONFIG        settings                        booking rules
+//   CONFIG        congregationContacts            each congregation's number and e-mail, for coordinators
 //   LOC           <locationId>                    a location, including its closed dates
 //   USER          <userId>                        a person
 //   EMAIL         <e-mail>                        userId: makes an address unique and is how sign-in finds the person
@@ -58,6 +59,8 @@ export function createDynamoRepo({ tableName: TableName, client }) {
   return {
     getSettings: () => get('CONFIG', 'settings'),
     async putSettings(s) { await put('CONFIG', 'settings', s); },
+    getCongregationContacts: () => get('CONFIG', 'congregationContacts'),
+    async putCongregationContacts(c) { await put('CONFIG', 'congregationContacts', c); },
 
     listLocations: () => partition('LOC'),
     getLocation: (id) => (id ? get('LOC', id) : null),
