@@ -7,11 +7,10 @@ Last updated 2026-12-08.
 | # | Item | Status |
 | --- | --- | --- |
 | A1 | Test on a real Android phone (on-screen keyboard, sign-in, push) | In progress |
-| A2 | E-mail reminders and notifications (shift reminders, assignment, removal, cancellation, approval) and sign-in codes from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>"; reminder 18:00 Manila | Live 2026-12-08; test reminder and sign-in code sent to mac@zealient.dev, waiting for your inbox check |
 | A3 | Google Play: confirm account, release build, signing key, store listing | Open |
 | A4 | Confirm app ID `dev.zealient.smpw` before the first store upload (cannot change after) | Open |
 | A5 | Privacy notice and consent wording, reviewed against the Philippine Data Privacy Act of 2012 | Open |
-| A6 | Update the README: "Not built yet" section (push is built); roles table says "Key person" instead of "Location Keyman" | Open |
+| A6 | Update the README: "Not built yet" section (push and e-mail notifications are built); roles table says "Key person" instead of "Location Keyman" | Open |
 | A7 | iOS app: Apple account type, build machine (this one is Windows), APNs key, native API calls | End of December |
 | A8 | Distribution: TestFlight then unlisted App Store app; Play Store link | After A3 and A7 |
 
@@ -26,3 +25,4 @@ Last updated 2026-12-08.
 | D5 | Special event locations, duty report categories, removing a location |
 | D6 | Domain decided: smpw.zealient.dev stays (the app is the main entry point; the site is a fallback) |
 | D7 | Key persons: they register themselves, then a coordinator makes them Coordinator or Location Keyman (no seed e-mails needed). Shift Keyman is not a role: it is picked per duty by a Location Keyman or Coordinator |
+| D8 | E-mail reminders and notifications (was A2): reminders at 18:00 Manila, new shifts, removals, cancellations, approval; sign-in codes and notifications from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>". Tested 2026-12-08: both arrived, not in spam |
