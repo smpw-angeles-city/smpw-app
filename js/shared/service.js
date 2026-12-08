@@ -52,6 +52,10 @@ const publicCard = (u) => ({
 });
 // What the Shift Keyman of a duty also gets for the people on it: the full name and the mobile number.
 const withContact = (card, u) => ({ ...card, name: u.name, mobile: u.mobile || '' });
+// A shift someone else put this person on, which they have not yet confirmed. Shifts people book
+// themselves count as confirmed.
+const awaitingConfirmation = (b) => !!b.createdBy && b.createdBy !== b.userId && !b.confirmedAt;
+const CLIENT_PLATFORMS = ['android', 'ios', 'web'];
 const sameShift = (a, b) => a.locationId === b.locationId && a.date === b.date && a.slot === b.slot;
 const staffCard = (u) => ({
   id: u.id, limited: true, role: u.role, status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
@@ -96,24 +100,27 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     }
   }
   async function remind(b, loc) {
-    await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.`, 'my-shifts',
+    const confirm = awaitingConfirmation(b) ? ' Please confirm it in My Shifts.' : '';
+    await notify(b.userId, `Reminder: you are scheduled at ${shiftText(loc, b.date, b.slot)}.${confirm}`, 'my-shifts',
       `Shift reminder: ${shiftText(loc, b.date, b.slot)}`);
     await repo.markReminded(b);
   }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
 
   // Removes a booking and tells whoever needs to know.
-  async function dropBooking(b, actor, reason, { users, loc }) {
+  async function dropBooking(b, actor, reason, { users, loc }, declined = false) {
     if (!(await repo.removeBooking(b))) return;
     const why = reason ? ` Reason: ${reason}` : '';
     if (b.userId === actor.id) {
       const me = users.find((u) => u.id === b.userId);
       const tell = new Set(managersOf(users, b.locationId).filter((u) => u.role === 'keyman').map((u) => u.id));
       for (const x of await repo.listBookings(b.date, b.date)) if (x.lead && sameShift(x, b)) tell.add(x.userId);
+      if (b.createdBy && users.some((u) => u.id === b.createdBy)) tell.add(b.createdBy); // whoever assigned it
       tell.delete(actor.id);
+      const [verb, title] = declined ? ['declined', 'Shift declined'] : ['cancelled', 'Shift cancelled'];
       for (const id of tell) {
-        await notify(id, `${me?.name} cancelled ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`,
-          `Shift cancelled: ${shiftText(loc, b.date, b.slot)}`);
+        await notify(id, `${me?.name} ${verb} ${shiftText(loc, b.date, b.slot)}.${why}`, `schedule?loc=${loc.id}&week=${weekStartISO(b.date)}`,
+          `${title}: ${shiftText(loc, b.date, b.slot)}`);
       }
     } else {
       await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts',
@@ -205,6 +212,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         if (!known.has(b.locationId)) continue;
         const out = { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId };
         if (b.lead) out.lead = true;
+        if (awaitingConfirmation(b)) out.awaiting = true;
         // An experience is read by its writer, the duty's Shift Keyman, the Location Keyman and coordinators.
         if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId) || leads(b))) {
           out.experience = b.experience;
@@ -253,7 +261,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (result === 'full') return fail('This shift is full.');
       if (result === 'duplicate') return fail(`${user.name} is already on this shift.`);
       if (actor.id !== user.id) {
-        await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}.`, 'my-shifts',
+        await notify(user.id, `${actor.name} assigned you to ${shiftText(loc, date, slot)}. Please confirm it in My Shifts.`, 'my-shifts',
           `New shift: ${shiftText(loc, date, slot)}`);
       }
       return { ok: true, booking };
@@ -267,6 +275,35 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const err = checkCancel({ settings, actor, booking, now: clock() });
       if (err) return fail(err);
       await dropBooking(booking, actor, text(reason), { users, loc });
+      return { ok: true };
+    },
+
+    // The person put on a shift by someone else accepts it; whoever assigned it is told.
+    async confirmBooking({ actor }, { id } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      const booking = await repo.getBooking(String(id || ''));
+      if (!booking || booking.userId !== actor.id) return fail('Booking not found.');
+      if (!awaitingConfirmation(booking)) return { ok: true };
+      if (slotStartMs(booking.date, booking.slot) <= clock()) return fail('This shift has already started.');
+      if (!(await repo.patchBooking(booking, { confirmedAt: stamp() }))) return fail('Booking not found.');
+      const loc = await repo.getLocation(booking.locationId);
+      if (loc && booking.createdBy) {
+        await notify(booking.createdBy, `${actor.name} confirmed ${shiftText(loc, booking.date, booking.slot)}.`,
+          `schedule?loc=${loc.id}&week=${weekStartISO(booking.date)}`);
+      }
+      return { ok: true };
+    },
+
+    // Or turns it down. Allowed until the shift starts, even inside the cancellation cut-off, because the
+    // person never accepted it.
+    async declineBooking({ actor }, { id, reason } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      const booking = await repo.getBooking(String(id || ''));
+      if (!booking || booking.userId !== actor.id) return fail('Booking not found.');
+      if (!awaitingConfirmation(booking)) return fail('You already confirmed this shift. Use Cancel instead.');
+      if (slotStartMs(booking.date, booking.slot) <= clock()) return fail('This shift has already started.');
+      const [loc, users] = await Promise.all([repo.getLocation(booking.locationId), repo.listUsers()]);
+      await dropBooking(booking, actor, text(reason), { users, loc }, true);
       return { ok: true };
     },
 
@@ -530,6 +567,18 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     async markAllRead({ actor }) {
       if (!actor) return fail(NOT_ALLOWED);
       await repo.putUser({ ...actor, notifReadAt: stamp() }, actor.email || '');
+      return { ok: true };
+    },
+
+    // The app reports which app and version this person uses, once per start; staff see it on Volunteers.
+    async reportClient({ actor }, { platform, version } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (!CLIENT_PLATFORMS.includes(platform)) return fail('Invalid app.');
+      const lastClient = { platform, version: text(version, 20), at: stamp() };
+      const prev = actor.lastClient;
+      // Skip the write when nothing changed within the hour.
+      if (prev?.platform === platform && prev?.version === lastClient.version && Date.parse(prev.at) > clock() - 3600e3) return { ok: true };
+      await repo.putUser({ ...actor, lastClient }, actor.email || '');
       return { ok: true };
     },
 

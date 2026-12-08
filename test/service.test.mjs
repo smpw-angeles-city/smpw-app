@@ -342,6 +342,64 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await broken.svc.book(await broken.as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
   });
 
+  test(`${name}: assigned shifts are confirmed or declined`, async () => {
+    const mails = [];
+    const { svc, as, repo, setNow } = await world(makeRepo, { mail: async (m) => { mails.push(m); } });
+    const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
+    const bookingOf = async (who) => (await svc.sync(await as(who))).bookings.find((b) => b.userId === who && b.date === NEXT);
+
+    // Self-booked: already confirmed. Assigned by the Location Keyman: awaiting, and the message says so.
+    assert.equal((await svc.book(await as('ben'), { ...shift, userId: 'ben' })).ok, true);
+    assert.equal((await bookingOf('ben')).awaiting, undefined);
+    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
+    const ana = await bookingOf('ana');
+    assert.equal(ana.awaiting, true);
+    assert.match(mails.at(-1).text, /Please confirm it in My Shifts/);
+    assert.equal((await svc.sync(await as('key'))).bookings.find((b) => b.id === ana.id).awaiting, true, 'the Location Keyman sees it');
+
+    // Only ana can confirm it; the Location Keyman is told, in the app only.
+    assert.match((await svc.confirmBooking(await as('ben'), { id: ana.id })).error, /not found/);
+    mails.length = 0;
+    assert.equal((await svc.confirmBooking(await as('ana'), { id: ana.id })).ok, true);
+    assert.equal((await bookingOf('ana')).awaiting, undefined);
+    assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /ana Santos confirmed/.test(n.text)));
+    assert.equal(mails.length, 0);
+    assert.match((await svc.declineBooking(await as('ana'), { id: ana.id })).error, /already confirmed/);
+
+    // Declining works even inside the cancellation cut-off, and tells the Location Keyman by e-mail too.
+    assert.equal((await svc.book(await as('key'), { ...shift, slot: '07:00-09:00', userId: 'cora' })).ok, true);
+    const cora = (await svc.sync(await as('cora'))).bookings.find((b) => b.userId === 'cora' && b.slot === '07:00-09:00');
+    setNow(slotStartMs(NEXT, '07:00-09:00') - 3600e3);
+    assert.match((await svc.cancel(await as('cora'), { id: cora.id })).error, /cannot be cancelled online/);
+    mails.length = 0;
+    assert.equal((await svc.declineBooking(await as('cora'), { id: cora.id, reason: 'Sick' })).ok, true);
+    assert.equal(await repo.getBooking(cora.id), null);
+    assert.deepEqual(mails.map((m) => [m.to, m.subject.split(':')[0]]), [['key@example.com', 'Shift declined']]);
+    assert.match(mails[0].text, /cora Santos declined .* Reason: Sick/);
+
+    // The reminder asks again when it is still not confirmed.
+    setNow(NOW);
+    const tomorrow = { locationId: 'tdm', date: addDaysISO(TODAY, 1), slot: SLOT };
+    assert.equal((await svc.book(await as('admin'), { ...tomorrow, locationId: 'ncc', userId: 'dan' })).ok, true);
+    await svc.sendReminders();
+    assert.match(mails.at(-1).text, /^Reminder: .*Please confirm it in My Shifts\.$/);
+  });
+
+  test(`${name}: the app reports its version`, async () => {
+    const { svc, as, repo, setNow } = await world(makeRepo);
+    assert.match((await svc.reportClient(await as('ana'), { platform: 'windows', version: '1' })).error, /Invalid app/);
+    assert.equal((await svc.reportClient(await as('ana'), { platform: 'android', version: '1.1.0' })).ok, true);
+    const first = (await repo.getUser('ana')).lastClient;
+    assert.deepEqual({ ...first, at: undefined }, { platform: 'android', version: '1.1.0', at: undefined });
+    setNow(NOW + 60e3);
+    await svc.reportClient(await as('ana'), { platform: 'android', version: '1.1.0' });
+    assert.equal((await repo.getUser('ana')).lastClient.at, first.at, 'no write within the hour');
+    await svc.reportClient(await as('ana'), { platform: 'android', version: '1.2.0' });
+    assert.equal((await repo.getUser('ana')).lastClient.version, '1.2.0', 'a new version is written at once');
+    const key = (await svc.sync(await as('key'))).users.find((u) => u.id === 'ana');
+    assert.equal(key.lastClient.version, '1.2.0', 'the Location Keyman sees it');
+  });
+
   test(`${name}: shift keyman, experiences and birthdate`, async () => {
     const { svc, as, repo, setNow } = await world(makeRepo);
     const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };

@@ -40,7 +40,8 @@ export function scheduleView(root, params) {
           <span class="cell-count">${team.length}/${need.capacity}</span>
           <span class="cell-names">${team.map((b) => {
             const u = store.user(b.userId);
-            return u ? html`<span class="chip${u.id === me.id ? ' chip-me' : ''}">${u.firstName || u.name}</span>` : '';
+            const awaiting = manage && b.awaiting && !past;
+            return u ? html`<span class="chip${u.id === me.id ? ' chip-me' : ''}${awaiting ? ' chip-awaiting' : ''}" title="${awaiting ? 'Awaiting confirmation' : ''}">${u.firstName || u.name}</span>` : '';
           })}</span>
           ${!past && team.length < need.capacity ? html`<span class="cell-open">${need.capacity - team.length} open</span>` : ''}
         </button>
@@ -75,6 +76,7 @@ export function scheduleView(root, params) {
         <span><i class="dot dot-ok"></i>Staffed${loc.special ? '' : ` (${loc.minPerShift}+)`}</span>
         <span><i class="dot dot-low"></i>Needs more</span>
         <span><i class="dot dot-empty"></i>Empty</span>
+        ${manage ? html`<span><i class="chip chip-awaiting chip-key"></i>Awaiting confirmation</span>` : ''}
       </div>
     </div>
 

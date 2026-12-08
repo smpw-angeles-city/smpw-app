@@ -6,6 +6,7 @@ import { config } from './config.js';
 import * as auth from './auth.js';
 import * as rules from './shared/rules.js';
 import { addDaysISO } from './shared/dates.js';
+import { VERSION } from './version.js';
 
 const demo = config.mode !== 'api';
 const listeners = new Set();
@@ -18,6 +19,7 @@ let usersById = new Map();
 let teams = new Map(); // "loc|date|slot" -> bookings
 let historyFrom = null; // earliest booking date requested so far
 let syncedAt = 0;
+let reportedFor = ''; // the person this app's version was last reported for
 
 const teamKey = (locId, date, slot) => `${locId}|${date}|${slot}`;
 
@@ -65,6 +67,10 @@ async function pull() {
   }
   const r = await backend.call('sync', historyFrom ? { from: historyFrom } : {});
   if (r.ok) adopt(r);
+  if (r.ok && r.me && reportedFor !== r.me.id) {
+    reportedFor = r.me.id;
+    backend.call('reportClient', { platform: platform(), version: VERSION });
+  }
   else if (r.signedOut) adopt(EMPTY);
   return r;
 }
@@ -76,8 +82,12 @@ async function change(action, args) {
   return r;
 }
 
+// 'android' or 'ios' in the phone app, 'web' in a browser.
+export const platform = () => window.Capacitor?.getPlatform?.() || 'web';
+
 export const store = {
   demo,
+  version: VERSION,
   devAuth: !demo && config.auth === 'dev',
 
   async init() {
@@ -111,6 +121,7 @@ export const store = {
     try { await this.beforeLogout?.(); } catch (e) { console.error(e); }
     backend.logout();
     historyFrom = null;
+    reportedFor = '';
     return pull();
   },
   // False when signed in but the first load failed (e.g. offline).
@@ -181,6 +192,8 @@ export const store = {
   book: (shift) => change('book', shift),
   cancel: (id, reason = '') => change('cancel', { id, reason }),
   setShiftLead: (id, lead) => change('setShiftLead', { id, lead }),
+  confirmBooking: (id) => change('confirmBooking', { id }),
+  declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),
   saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
 
   // ---------- Notifications ----------

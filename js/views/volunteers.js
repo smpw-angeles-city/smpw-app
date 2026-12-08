@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { navigate, refresh } from '../router.js';
 import {
   volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
+  minorTag, approveAllowed, clientLabel,
 } from './forms.js';
 
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
@@ -102,7 +103,7 @@ export function volunteersView(root, params) {
     <p class="muted small">${list.length} ${list.length === 1 ? 'person' : 'people'}</p>
     <div class="table-scroll card flush">
       <table class="data-table">
-        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th>App</th><th></th></tr></thead>
         <tbody>
           ${list.map((u) => {
             const s = stats(u);
@@ -110,13 +111,14 @@ export function volunteersView(root, params) {
               <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${ROLE_LABEL[u.role]}</span>` : ''}
                 <small class="block">${u.mobile || u.email || ''}</small></td>
               <td>${u.congregation || '—'}</td>
-              <td class="num">${ageOf(u) ?? '—'}</td>
+              <td class="num">${ageOf(u) ?? '—'}${minorTag(u)}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
                 ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
               <td><small>${availabilitySummary(u)}</small></td>
               <td class="num">${s.month}</td>
               <td class="num">${s.upcoming}</td>
+              <td>${clientLabel(u) ? html`${clientLabel(u)}<small class="block">${new Date(u.lastClient.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</small>` : html`<span class="muted">—</span>`}</td>
               <td class="row-actions">
                 ${u.status === 'pending' ? html`<button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
                   <button class="btn btn-sm" data-decline="${u.id}">Decline</button>` : ''}
@@ -140,12 +142,12 @@ export function volunteersView(root, params) {
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', async () => {
     await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', 'App', 'App last opened']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
       rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
-        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours]);
+        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
   });
@@ -155,6 +157,7 @@ export function volunteersView(root, params) {
     if (ed) return editVolunteer(store.user(ed.dataset.edit), me, refresh);
     const ap = t.closest('[data-approve]');
     if (ap) {
+      if (!(await approveAllowed(store.user(ap.dataset.approve)))) return;
       ap.disabled = true;
       const r = await store.setStatus(ap.dataset.approve, 'approved');
       toast(r.ok ? `${r.user.name} approved and notified.` : r.error, r.ok ? 'success' : 'error');

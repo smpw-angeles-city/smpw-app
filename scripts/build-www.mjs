@@ -1,6 +1,8 @@
 // Collects the files the phone app ships into www/, the folder Capacitor packages.
 // The site has no build step; this is a copy, with js/config.js replaced by mobile/config.js.
-import { cp, mkdir, rm } from 'node:fs/promises';
+// It also writes the version in js/version.js into the Android project.
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { VERSION } from '../js/version.js';
 
 const root = new URL('../', import.meta.url);
 const out = new URL('www/', root);
@@ -11,4 +13,11 @@ for (const name of ['index.html', 'manifest.webmanifest', 'assets', 'css', 'js']
   await cp(new URL(name, root), new URL(name, out), { recursive: true });
 }
 await cp(new URL('mobile/config.js', root), new URL('js/config.js', out));
-console.log('www/ is ready');
+
+const [major, minor, patch] = VERSION.split('.').map(Number);
+const gradleFile = new URL('android/app/build.gradle', root);
+const gradle = (await readFile(gradleFile, 'utf8'))
+  .replace(/versionCode \d+/, `versionCode ${major * 10000 + minor * 100 + patch}`)
+  .replace(/versionName "[^"]*"/, `versionName "${VERSION}"`);
+await writeFile(gradleFile, gradle);
+console.log(`www/ is ready (version ${VERSION})`);

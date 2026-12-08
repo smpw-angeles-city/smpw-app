@@ -440,3 +440,14 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
   .card, .kpi { box-shadow: none; break-inside: avoid; }
   body { background: #fff; }
 }
+
+/* ---------- Shift confirmation, age flag, app version ---------- */
+.tag-awaiting { background: var(--warn-bg); color: var(--warn); }
+.tag-confirmed { background: var(--ok-bg); color: var(--ok); }
+.tag-minor { background: var(--warn-bg); color: var(--warn); margin-left: 4px; }
+.chip-awaiting { border: 1px dashed var(--warn); background: var(--warn-bg); }
+.chip-key { width: 14px; height: 10px; padding: 0; margin-right: 5px; vertical-align: -1px; }
+.shift-row.is-awaiting { background: var(--warn-bg); border-radius: var(--radius-sm); }
+.shift-row .confirm-actions { flex-basis: 100%; justify-content: flex-end; }
+.confirm-box .actions { margin-top: 10px; }
+.app-version { color: #b9d4f5; font-size: .72rem; text-align: center; }

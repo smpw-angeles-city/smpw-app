@@ -3,7 +3,8 @@
 import { createService } from '../../js/shared/service.js';
 
 const ACTIONS = new Set(['sync', 'book', 'cancel', 'saveUser', 'setStatus', 'submitApplication', 'removeUser',
-  'saveLocation', 'removeLocation', 'addClosure', 'addEvent', 'removeEvent', 'removeClosure', 'updateSettings', 'markAllRead', 'registerDevice', 'unregisterDevice', 'setShiftLead', 'saveExperience']);
+  'saveLocation', 'removeLocation', 'addClosure', 'addEvent', 'removeEvent', 'removeClosure', 'updateSettings', 'markAllRead', 'registerDevice', 'unregisterDevice', 'setShiftLead', 'saveExperience',
+  'confirmBooking', 'declineBooking', 'reportClient']);
 
 export function createApi(repo, options) {
   const service = createService(repo, options);

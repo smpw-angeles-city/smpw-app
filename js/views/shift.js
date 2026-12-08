@@ -33,6 +33,41 @@ export function teamMessage(loc, date, slot) {
   ].join('\n');
 }
 
+// Accepting or turning down a shift someone else assigned. Both resolve to true when something changed.
+export async function confirmShift(b) {
+  const r = await store.confirmBooking(b.id);
+  toast(r.ok ? 'Shift confirmed. Thank you!' : r.error, r.ok ? 'success' : 'error');
+  return r.ok;
+}
+export function declineShift(b) {
+  const loc = store.location(b.locationId);
+  return new Promise((resolve) => {
+    let done = false;
+    const m = openModal('Cannot make this shift', html`
+      <p>${loc?.name} · ${fmtLongDate(b.date)} · ${slotLabel(b.slot)}</p>
+      <label>Reason (optional, shared with your Location Keyman)
+        <textarea id="decline-reason" rows="3" maxlength="200"></textarea></label>
+      <div class="actions">
+        <button class="btn" data-close>Back</button>
+        <button class="btn btn-danger" data-ok>Decline shift</button>
+      </div>`);
+    m.el.querySelector('[data-ok]').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      const r = await store.declineBooking(b.id, m.el.querySelector('#decline-reason').value);
+      if (!r.ok) return toast(r.error, 'error');
+      done = true;
+      m.close();
+      toast('Shift declined. Your Location Keyman has been told.', 'success');
+      resolve(true);
+    }));
+    m.el.addEventListener('close', () => !done && resolve(false));
+  });
+}
+
+// What the team list says about a booking's confirmation, for the people arranging the shift.
+const confirmTag = (b) => (b.awaiting
+  ? html` <span class="tag tag-awaiting">Awaiting confirmation</span>`
+  : html` <span class="tag tag-confirmed">✓ Confirmed</span>`);
+
 export function exportShiftICS(bookings) {
   const events = bookings.map((b) => {
     const loc = store.location(b.locationId);
@@ -54,6 +89,7 @@ export function openShift(locId, date, slot, onChange) {
   const selfBooking = manage || store.settings.selfBooking;
   const canSelfBook = selfBooking && !past && !mine && !full && me.status === 'approved' && store.canVolunteerAt(me, locId);
   const showContacts = manage || !!mine;
+  const leads = !!mine?.lead;
   const shared = team.filter((b) => b.experience && b.userId !== me.id);
 
   let candidates = [];
@@ -84,13 +120,17 @@ export function openShift(locId, date, slot, onChange) {
         if (!u) return '';
         return html`<li>
           <span class="avatar sm">${u.name.split(' ').map((p) => p[0]).slice(0, 2).join('')}</span>
-          <span class="grow"><strong>${u.name}</strong>${u.id === me.id ? html` <span class="tag">You</span>` : ''}${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}
+          <span class="grow"><strong>${u.name}</strong>${u.id === me.id ? html` <span class="tag">You</span>` : ''}${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}${(manage || leads) && !past ? confirmTag(b) : ''}
             <small>${u.congregation || ''}${showContacts && u.mobile ? ` · ${u.mobile}` : ''}</small></span>
           ${manage ? html`<button class="btn btn-sm" data-lead="${b.id}">${b.lead ? 'Unset Shift Keyman' : 'Make Shift Keyman'}</button>` : ''}
-          ${!past && (manage || u.id === me.id) ? html`<button class="btn btn-sm btn-ghost-danger" data-remove="${b.id}">${u.id === me.id ? 'Cancel' : 'Remove'}</button>` : ''}
+          ${!past && (manage || (u.id === me.id && !b.awaiting)) ? html`<button class="btn btn-sm btn-ghost-danger" data-remove="${b.id}">${u.id === me.id ? 'Cancel' : 'Remove'}</button>` : ''}
         </li>`;
       })}
     </ul>` : html`<p class="muted">No one has booked this shift yet.</p>`}
+    ${mine?.awaiting && !past ? html`
+      <div class="notice confirm-box">You were assigned to this shift. Please confirm that you can serve.
+        <div class="actions"><button class="btn btn-primary" data-confirm>Confirm</button><button class="btn" data-decline>Can't make it</button></div>
+      </div>` : ''}
     ${team.length < loc.minPerShift && !past ? html`<p class="warn-text">At least ${loc.minPerShift} publishers are needed for this cart.</p>` : ''}
 
     ${past ? html`<p class="muted">This shift has already started or finished.</p>` : ''}
@@ -145,7 +185,13 @@ export function openShift(locId, date, slot, onChange) {
   };
   modal.el.addEventListener('click', async (e) => {
     const t = e.target;
-    if (t.closest('[data-book]')) {
+    if (t.closest('[data-confirm]')) {
+      await busy(t.closest('[data-confirm]'), async () => {
+        if (await confirmShift(mine)) { modal.close(); onChange?.(); }
+      });
+    } else if (t.closest('[data-decline]')) {
+      if (await declineShift(mine)) { modal.close(); onChange?.(); }
+    } else if (t.closest('[data-book]')) {
       await busy(t.closest('[data-book]'), async () => {
         const r = await store.book({ locationId: locId, date, slot, userId: me.id });
         if (!r.ok) return failed(r);

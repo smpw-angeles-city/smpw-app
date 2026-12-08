@@ -3,9 +3,29 @@
 // The profile adds gender, how the person serves and their availability.
 // Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
 // and circuit overseer, and the app only records that the application was approved and when.
-import { html, todayISO } from '../utils.js';
+import { html, todayISO, ageOn, confirmDialog } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING } from '../shared/rules.js';
+
+// Volunteers must be 18 or over. Everyone may sign up; only Location Keymen and coordinators see this
+// flag, on the volunteers list, the dashboard and when approving.
+export const MIN_AGE = 18;
+export function minorAge(u) {
+  const age = ageOn(u.birthdate, todayISO());
+  return age !== null && age < MIN_AGE ? age : null;
+}
+export const minorTag = (u) => (minorAge(u) !== null ? html` <span class="tag tag-minor">Under ${MIN_AGE}</span>` : '');
+export async function approveAllowed(u) {
+  const age = minorAge(u);
+  if (age === null) return true;
+  return confirmDialog(`${u.name} is ${age}, under ${MIN_AGE}. Approve anyway?`, { okLabel: 'Approve' });
+}
+// Which app someone last used, from what the app reports at start-up.
+export function clientLabel(u) {
+  const c = u.lastClient;
+  if (!c) return '';
+  return `${({ android: 'Android', ios: 'iPhone', web: 'Website' })[c.platform] || c.platform} ${c.version}`.trim();
+}
 
 export const AVAIL_CODES = { M: 'Morning', A: 'Afternoon', E: 'Evening', H: 'Half day', F: 'Full day', NA: 'Not available' };
 export const WEEKDAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday']];

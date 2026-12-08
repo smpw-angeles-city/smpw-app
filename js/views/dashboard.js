@@ -4,7 +4,7 @@ import {
 import { store } from '../store.js';
 import { refresh, navigate } from '../router.js';
 import { openShift, availableFor } from './shift.js';
-import { needsAvailability } from './forms.js';
+import { needsAvailability, minorTag, approveAllowed } from './forms.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -15,7 +15,7 @@ function shiftRow(b, { showLoc = true } = {}) {
     <li class="shift-row" data-open="${b.locationId}|${b.date}|${b.slot}">
       <div class="date-badge"><span>${fmtDate(b.date, { month: 'short' })}</span><strong>${fromISO(b.date).getDate()}</strong></div>
       <div class="grow">
-        <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>
+        <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>${b.awaiting ? html` <span class="tag tag-awaiting">Please confirm</span>` : ''}
         ${showLoc ? html`<small>${loc?.name}</small>` : ''}
       </div>
       <span class="chev">›</span>
@@ -139,11 +139,15 @@ function managerDashboard(me) {
   const pending = visible.filter((u) => u.status === 'pending');
   const active = visible.filter((u) => u.status === 'approved');
   const coverage = shifts ? Math.round((staffed / shifts) * 100) : 0;
+  const locIds = new Set(locs.map((l) => l.id));
+  const awaiting = store.bookingsBetween(t, next7)
+    .filter((b) => b.awaiting && locIds.has(b.locationId) && slotStart(b.date, b.slot) > now).length;
 
   return html`
     <div class="kpis">
       ${kpi('Coverage this week', `${coverage}%`, `${staffed} of ${shifts} shifts staffed`, coverage >= 80 ? 'good' : coverage >= 50 ? 'warn' : 'bad')}
       ${kpi('Need volunteers', understaffed.length, 'next 7 days', understaffed.length ? 'warn' : 'good')}
+      ${kpi('Awaiting confirmation', awaiting, 'assigned shifts, next 7 days', awaiting ? 'warn' : 'good')}
       ${kpi('Pending sign-ups', pending.length, '', pending.length ? 'warn' : '')}
       ${kpi('Active volunteers', active.length)}
     </div>
@@ -153,7 +157,7 @@ function managerDashboard(me) {
       <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
       <ul class="simple-list">
         ${pending.map((u) => html`<li>
-          <span class="grow"><strong>${u.name}</strong> <small>${u.congregation} · ${u.mobile || u.email}</small></span>
+          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${u.congregation} · ${u.mobile || u.email}</small></span>
           <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
         </li>`)}
       </ul>
@@ -216,6 +220,7 @@ export function dashboardView(root) {
     }
     const ap = e.target.closest('[data-approve]');
     if (ap) {
+      if (!(await approveAllowed(store.user(ap.dataset.approve)))) return;
       ap.disabled = true;
       const r = await store.setStatus(ap.dataset.approve, 'approved');
       if (!r.ok) toast(r.error, 'error');

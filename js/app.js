@@ -1,5 +1,5 @@
 import { html, raw, initials, toISO, fromISO, startOfWeek } from './utils.js';
-import { store } from './store.js';
+import { store, platform } from './store.js';
 import { startPush } from './push.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView, applyView } from './views/login.js';
@@ -71,6 +71,7 @@ function shell(me, active) {
           <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
         </div>
         <button class="btn btn-sm btn-block" id="logout">${icon('logout')} ${store.demo ? 'Switch profile' : 'Sign out'}</button>
+        <small class="app-version">Version ${store.version} · ${({ android: 'Android app', ios: 'iPhone app' })[platform()] || 'Website'}</small>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>

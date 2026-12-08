@@ -13,6 +13,7 @@ Last updated 2026-12-08.
 | A6 | Update the README: "Not built yet" section (push and e-mail notifications are built); roles table says "Key person" instead of "Location Keyman" | Open |
 | A7 | iOS app: Apple account type, build machine (this one is Windows), APNs key, native API calls | End of December |
 | A8 | Distribution: TestFlight then unlisted App Store app; Play Store link | After A3 and A7 |
+| A9 | Version 1.1.0: app version shown and reported (Volunteers > App column), discreet Under 18 flag, shift confirmation (Confirm / Can't make it). Android APK built | Plan ready, waiting for go to deploy; then send testers the new APK |
 
 ## Done
 
