@@ -74,6 +74,8 @@ function person(rand, i, cong) {
     middleInitial: 'ABCDEGLMRS'[Math.floor(rand() * 10)],
     name: `${first} ${last}`,
     gender: male ? 'M' : 'F',
+    // Derived from i, not rand(), so adding it left the rest of the seed unchanged. Spans 1950-2011: minors to seniors.
+    birthdate: `${1950 + ((i * 13) % 62)}-${String(((i * 5) % 12) + 1).padStart(2, '0')}-${String(((i * 7) % 28) + 1).padStart(2, '0')}`,
     email: `${first}.${last}${i}@example.com`.toLowerCase(),
     mobile: `0917 ${String(1000000 + Math.floor(rand() * 8999999)).replace(/(\d{3})(\d{4})/, '$1 $2')}`,
     congregation: cong,

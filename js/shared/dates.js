@@ -19,6 +19,13 @@ export const addDaysISO = (iso, n) => {
 export const dayOfWeek = (iso) => utc(iso).getUTCDay();
 export const weekStartISO = (iso) => addDaysISO(iso, -((dayOfWeek(iso) + 6) % 7)); // Monday
 export const todayManila = (nowMs = Date.now()) => isoOf(new Date(nowMs + MANILA_OFFSET_MS));
+// Whole years from birthdate to onDate, both ISO dates; null when there is no valid birthdate.
+export const ageOn = (birthdate, onDate) => {
+  if (!isValidDate(birthdate)) return null;
+  const [by, bm, bd] = birthdate.split('-').map(Number);
+  const [y, m, d] = onDate.split('-').map(Number);
+  return y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
+};
 
 export const fmtDate = (iso, opts = { weekday: 'short', month: 'short', day: 'numeric' }) =>
   utc(iso).toLocaleDateString('en-PH', { ...opts, timeZone: 'UTC' });

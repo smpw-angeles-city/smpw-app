@@ -1,7 +1,7 @@
 // Shared helpers: safe HTML templating, dates, UI primitives (toast, modal), file export.
 import { fmtDate, pad, slotParts, slotStartMs, todayManila } from './shared/dates.js';
 
-export { pad, fmtDate, fmtTime, slotParts, slotLabel, slotHours, slotsOverlap, isValidSlot } from './shared/dates.js';
+export { pad, ageOn, fmtDate, fmtTime, slotParts, slotLabel, slotHours, slotsOverlap, isValidSlot } from './shared/dates.js';
 
 class Raw {
   constructor(s) { this.s = s; }

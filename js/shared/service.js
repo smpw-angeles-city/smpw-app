@@ -356,8 +356,9 @@ export function createService(repo, { clock = () => Date.now(), push = null } = 
         id: randomId('u'), role: 'volunteer', status: 'pending', source: 'self', locationIds: [], createdAt: stamp(),
         privacyConsent: true, privacyConsentAt: stamp(), email: cleanField('email', email || data.email),
       };
-      for (const k of ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation']) rec[k] = cleanField(k, data[k]);
+      for (const k of ['firstName', 'middleInitial', 'lastName', 'birthdate', 'mobile', 'congregation']) rec[k] = cleanField(k, data[k]);
       if (!rec.email) return fail('Enter your e-mail address.');
+      if (!rec.birthdate) return fail('Enter a valid birthdate.');
       if (!rec.mobile) return fail('Enter your mobile number.');
       const err = validatePerson(rec);
       if (err) return fail(err);

@@ -1,5 +1,5 @@
 // Volunteer forms.
-// Sign-up ('apply') asks only for name, mobile, e-mail, congregation and data privacy consent.
+// Sign-up ('apply') asks only for name, birthdate, mobile, e-mail, congregation and data privacy consent.
 // The profile adds gender, how the person serves and their availability.
 // Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
 // and circuit overseer, and the app only records that the application was approved and when.
@@ -58,6 +58,9 @@ function basicsFields(u, mode) {
         ${apply ? '' : html`<label>M.I.<input name="middleInitial" maxlength="2" autocomplete="additional-name" class="mi" aria-label="Middle initial" value="${middleInitialOf(u)}"></label>`}
         <label>Last name *<input name="lastName" required autocomplete="family-name" value="${u.lastName || ''}"></label>
       </div>
+      ${apply ? html`<div class="grid-2">
+        <label>Birthdate *<input name="birthdate" type="date" required autocomplete="bday" max="${todayISO()}" value="${u.birthdate || ''}"></label>
+      </div>` : ''}
     </fieldset>
 
     <fieldset>
@@ -88,7 +91,7 @@ function privacyConsentFields() {
   return html`
     <fieldset class="privacy">
       <legend>Data privacy consent</legend>
-      <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, we keep your name, mobile number,
+      <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, we keep your name, birthdate, mobile number,
         e-mail address, congregation and the availability you add to your profile, only to schedule you for SMPW and to contact you
         about your shifts.</p>
       <details class="small">
@@ -231,12 +234,12 @@ export function readVolunteerForm(form, mode, existing = null) {
     mobile: mobile || rawMobile,
     email: get('email').toLowerCase(),
     congregation,
+    birthdate: get('birthdate'),
   };
   if (mode !== 'apply') {
     Object.assign(data, {
       middleInitial: get('middleInitial').charAt(0).toUpperCase(),
       gender: get('gender'),
-      birthdate: get('birthdate'),
       servingAs: fd.getAll('servingAs'),
       availability: Object.fromEntries(WEEKDAYS.map(([k]) => [k, get(`avail_${k}`) || 'NA'])),
       weekendSat: Number(get('weekendSat')) || 0,
@@ -257,6 +260,8 @@ export function readVolunteerForm(form, mode, existing = null) {
   const errors = [];
   if (!data.firstName || !data.lastName) errors.push('Enter your first and last name.');
   if (mode === 'apply') {
+    if (!data.birthdate) errors.push('Enter your birthdate.');
+    else if (data.birthdate > todayISO()) errors.push('Birthdate cannot be in the future.');
     if (!rawMobile) errors.push('Enter your mobile number.');
     if (!data.email) errors.push('Enter your e-mail address.');
   } else if (!rawMobile && !data.email) {

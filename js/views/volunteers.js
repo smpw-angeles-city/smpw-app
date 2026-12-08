@@ -1,4 +1,4 @@
-import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
 import { store } from '../store.js';
 import { navigate, refresh } from '../router.js';
 import {
@@ -6,6 +6,19 @@ import {
 } from './forms.js';
 
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
+// Age groups for the volunteers filter: [label, lowest age, highest age]; 'none' is people with no birthdate.
+const AGE_GROUPS = {
+  minor: ['Under 18', 0, 17],
+  adult: ['18 to 59', 18, 59],
+  senior: ['60 and over', 60, Infinity],
+  none: ['No birthdate'],
+};
+const inAgeGroup = (age, group) => {
+  if (!group) return true;
+  if (group === 'none') return age === null;
+  const [, lo, hi] = AGE_GROUPS[group] || [];
+  return age !== null && age >= lo && age <= hi;
+};
 
 export function editVolunteer(u, me, onSaved) {
   const isNew = !u?.id;
@@ -42,8 +55,10 @@ export function editVolunteer(u, me, onSaved) {
 
 export function volunteersView(root, params) {
   const me = store.current();
-  const f = { q: params.q || '', status: params.status || '', loc: params.loc || '' };
+  const f = { q: params.q || '', status: params.status || '', loc: params.loc || '', age: params.age || '' };
   const now = new Date();
+  const today = todayISO();
+  const ageOf = (u) => ageOn(u.birthdate, today);
   const monthStart = todayISO().slice(0, 8) + '01';
 
   const list = store.users()
@@ -51,6 +66,7 @@ export function volunteersView(root, params) {
     .filter((u) => store.canSeeVolunteer(me, u))
     .filter((u) => !f.status || u.status === f.status)
     .filter((u) => !f.loc || u.homeLocationId === f.loc)
+    .filter((u) => inAgeGroup(ageOf(u), f.age))
     .filter((u) => !f.q || `${u.name} ${u.congregation} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
     .sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || a.name.localeCompare(b.name));
 
@@ -78,11 +94,15 @@ export function volunteersView(root, params) {
         <option value="">All home locations</option>
         ${store.locations().map((l) => html`<option value="${l.id}" ${f.loc === l.id ? 'selected' : ''}>${l.name}</option>`)}
       </select>
+      <select name="age">
+        <option value="">All ages</option>
+        ${Object.entries(AGE_GROUPS).map(([k, [label]]) => html`<option value="${k}" ${f.age === k ? 'selected' : ''}>${label}</option>`)}
+      </select>
     </form>
     <p class="muted small">${list.length} ${list.length === 1 ? 'person' : 'people'}</p>
     <div class="table-scroll card flush">
       <table class="data-table">
-        <thead><tr><th>Name</th><th>Congregation</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th></th></tr></thead>
         <tbody>
           ${list.map((u) => {
             const s = stats(u);
@@ -90,6 +110,7 @@ export function volunteersView(root, params) {
               <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${ROLE_LABEL[u.role]}</span>` : ''}
                 <small class="block">${u.mobile || u.email || ''}</small></td>
               <td>${u.congregation || '—'}</td>
+              <td class="num">${ageOf(u) ?? '—'}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
                 ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
@@ -119,11 +140,11 @@ export function volunteersView(root, params) {
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', async () => {
     await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
-      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender,
+      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
         (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours]);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');

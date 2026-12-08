@@ -191,11 +191,14 @@ for (const [name, makeRepo] of backends) {
 
   test(`${name}: sign-up, approval and deactivation`, async () => {
     const { svc, as, repo } = await world(makeRepo);
-    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: 'Molave', email: 'spoof@example.com', privacyConsent: true };
+    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: 'Molave', email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true };
     assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, privacyConsent: false } })).error, /consent/);
+    assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '' } })).error, /birthdate/);
+    assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '2999-01-01' } })).error, /birthdate/);
     assert.match((await svc.submitApplication({ actor: null, email: 'ana@example.com' }, { data })).error, /already exists/);
     const r = await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data });
     assert.deepEqual([r.ok, r.user.status, r.user.email, r.user.role], [true, 'pending', 'nina@example.com', 'volunteer'], 'the signed-in address wins over the form');
+    assert.equal(r.user.birthdate, '1995-03-02');
     const nina = { actor: r.user, email: r.user.email };
     assert.match((await svc.submitApplication(nina, { data })).error, /already have an account/);
     assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /Nina Cruz/.test(n.text)));

@@ -162,7 +162,7 @@ export function applyView(root) {
     <div class="card">
       <div class="notice">
         ${store.demo ? '' : html`<strong>${store.email()}</strong> is not registered yet. `}
-        Sign up with your name, mobile number and congregation. Your Location Keyman approves your account once your
+        Sign up with your name, birthdate, mobile number and congregation. Your Location Keyman approves your account once your
         S-73 application has been approved.
       </div>
       ${volunteerForm({}, 'apply', me)}
