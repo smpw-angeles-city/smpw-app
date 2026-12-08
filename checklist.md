@@ -7,7 +7,7 @@ Last updated 2026-12-08.
 | # | Item | Status |
 | --- | --- | --- |
 | A1 | Test on a real Android phone (on-screen keyboard, sign-in, push) | In progress |
-| A2 | E-mail reminders and notifications (shift reminders, assignment, removal, cancellation, approval) and sign-in codes from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>"; reminder 18:00 Manila | Built and tested; Terraform plan ready, waiting for go |
+| A2 | E-mail reminders and notifications (shift reminders, assignment, removal, cancellation, approval) and sign-in codes from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>"; reminder 18:00 Manila | Live 2026-12-08; test reminder and sign-in code sent to mac@zealient.dev, waiting for your inbox check |
 | A3 | Google Play: confirm account, release build, signing key, store listing | Open |
 | A4 | Confirm app ID `dev.zealient.smpw` before the first store upload (cannot change after) | Open |
 | A5 | Privacy notice and consent wording, reviewed against the Philippine Data Privacy Act of 2012 | Open |
