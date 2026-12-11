@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">SMPW Scheduler</string>
-    <string name="title_activity_main">SMPW Scheduler</string>
+    <string name="app_name">SMPW Angeles City</string>
+    <string name="title_activity_main">SMPW Angeles City</string>
     <string name="package_name">dev.zealient.smpw</string>
     <string name="custom_url_scheme">dev.zealient.smpw</string>
 </resources>

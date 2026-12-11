@@ -1,6 +1,6 @@
 {
   "appId": "dev.zealient.smpw",
-  "appName": "SMPW Scheduler",
+  "appName": "SMPW Angeles City",
   "webDir": "www",
   "plugins": {
     "PushNotifications": {
