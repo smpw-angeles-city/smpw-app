@@ -45,6 +45,30 @@ jobs:
           echo "$GOOGLE_SERVICE_INFO_PLIST" | base64 --decode > ios/App/App/GoogleService-Info.plist
           echo "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
+      # Fails fast, with Apple's reason, if the API key is not accepted. Prints no secret.
+      - name: Check the App Store Connect API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import { createPrivateKey, sign } from "node:crypto";
+            const pem = readFileSync(process.env.RUNNER_TEMP + "/AuthKey.p8", "utf8");
+            console.log("p8 file: " + (pem.includes("-----BEGIN PRIVATE KEY-----") ? "has" : "is MISSING") + " the BEGIN line, "
+              + pem.trim().split("\n").length + " lines; key ID " + process.env.ASC_KEY_ID.trim().length + " characters; issuer ID "
+              + process.env.ASC_ISSUER_ID.trim().length + " characters (expected 10 and 36)");
+            const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const head = b64({ alg: "ES256", kid: process.env.ASC_KEY_ID.trim(), typ: "JWT" });
+            const body = b64({ iss: process.env.ASC_ISSUER_ID.trim(), iat: now, exp: now + 600, aud: "appstoreconnect-v1" });
+            const sig = sign("sha256", Buffer.from(head + "." + body), { key: createPrivateKey(pem), dsaEncoding: "ieee-p1363" }).toString("base64url");
+            const res = await fetch("https://api.appstoreconnect.apple.com/v1/apps?filter[bundleId]=dev.zealient.smpw", { headers: { Authorization: "Bearer " + head + "." + body + "." + sig } });
+            const json = await res.json();
+            if (!res.ok) { console.log("Apple refused the key: " + res.status + " " + JSON.stringify(json.errors?.map((e) => e.detail))); process.exit(1); }
+            console.log("Key accepted. Apps with bundle ID dev.zealient.smpw: " + json.data.map((a) => a.attributes.name).join(", "));
+          '
+
       - name: Archive
         run: |
           xcodebuild archive \
