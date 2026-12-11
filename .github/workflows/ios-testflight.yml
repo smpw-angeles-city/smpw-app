@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # xcode-27: macos-latest stops at Xcode 26, and from April 2027 uploads need the iOS 27 SDK.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
