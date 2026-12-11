@@ -36,7 +36,7 @@ export function createFcm(loadKey, { title = 'SMPW Scheduler' } = {}) {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${key.project_id}/messages:send`, {
         method: 'POST',
         headers: { authorization, 'content-type': 'application/json' },
-        body: JSON.stringify({ message: { token, notification: { title, body }, data: { link }, android: { priority: 'HIGH' } } }),
+        body: JSON.stringify({ message: { token, notification: { title, body }, data: { link }, android: { priority: 'HIGH' }, apns: { payload: { aps: { sound: 'default' } } } } }),
       });
       if (res.status === 404) gone.push(token);
       else if (!res.ok) console.error('FCM send', res.status, (await res.text()).slice(0, 300));

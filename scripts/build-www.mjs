@@ -1,6 +1,6 @@
 // Collects the files the phone app ships into www/, the folder Capacitor packages.
 // The site has no build step; this is a copy, with js/config.js replaced by mobile/config.js.
-// It also writes the version in js/version.js into the Android project.
+// It also writes the version in js/version.js into the Android and iOS projects.
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { VERSION } from '../js/version.js';
 
@@ -20,4 +20,10 @@ const gradle = (await readFile(gradleFile, 'utf8'))
   .replace(/versionCode \d+/, `versionCode ${major * 10000 + minor * 100 + patch}`)
   .replace(/versionName "[^"]*"/, `versionName "${VERSION}"`);
 await writeFile(gradleFile, gradle);
+
+// iOS: the version people see. The build number (CURRENT_PROJECT_VERSION) is set by the CI build,
+// because every TestFlight upload needs a new one.
+const pbxFile = new URL('ios/App/App.xcodeproj/project.pbxproj', root);
+const pbx = (await readFile(pbxFile, 'utf8')).replace(/MARKETING_VERSION = [^;]*;/g, `MARKETING_VERSION = ${VERSION};`);
+await writeFile(pbxFile, pbx);
 console.log(`www/ is ready (version ${VERSION})`);

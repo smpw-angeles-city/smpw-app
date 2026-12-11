@@ -7,3 +7,4 @@ backend/seed/*.json
 # The phone app's copy of the site, rebuilt by npm run build:www
 www/
 android/app/google-services.json
+ios/App/App/GoogleService-Info.plist

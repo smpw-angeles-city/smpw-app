@@ -23,17 +23,26 @@ let reportedFor = ''; // the person this app's version was last reported for
 
 const teamKey = (locId, date, slot) => `${locId}|${date}|${slot}`;
 
+// The iOS app's pages come from capacitor://localhost, an origin API Gateway will not accept, so there
+// the call goes through the phone's own HTTP stack (Capacitor's built-in CapacitorHttp) instead.
+const nativeHttp = () => (window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.CapacitorHttp : null);
+
+async function postJson(url, headers, args) {
+  const http = nativeHttp();
+  if (http) {
+    const r = await http.request({ url, method: 'POST', headers, data: args });
+    return { status: r.status, json: async () => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) };
+  }
+  return fetch(url, { method: 'POST', headers, body: JSON.stringify(args) });
+}
+
 const apiBackend = {
   signedIn: () => auth.signedIn(),
   async call(action, args = {}) {
     const authorization = await auth.token();
     if (!authorization) return { ok: false, error: 'Please sign in again.', signedOut: true };
     try {
-      const res = await fetch(`${config.apiUrl}/${action}`, {
-        method: 'POST',
-        headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-        body: JSON.stringify(args),
-      });
+      const res = await postJson(`${config.apiUrl}/${action}`, { Authorization: authorization, 'Content-Type': 'application/json' }, args);
       if (res.status === 401) {
         auth.signOut();
         return { ok: false, error: 'Please sign in again.', signedOut: true };
