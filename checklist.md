@@ -15,6 +15,7 @@ Last updated 2026-12-11.
 | A8 | Distribution: TestFlight then unlisted App Store app; Play Store link | After A3 and A7 |
 | A9 | Version 1.2.0 (includes 1.1.0): app version shown and reported (Volunteers > App), Under 18 flag, shift confirmation, official congregation list (number and e-mail for coordinators on Settings), On-site Training and SMPW Orientation questions (sign-up, profile, prompt) | Live 2026-12-08. Next: send testers https://smpw.zealient.dev/app/smpw-scheduler-1.2.0.apk, then check Volunteers > App shows "Android 1.2.0" |
 | A10 | Sample locations (Tarlac, Capas, Concepcion, PSAU) still list old Tarlac congregation names; replace them with real SMPW locations and tick their congregations. Until then everyone's home location is New Clark City (open to all) | Open |
+| A11 | Share buttons open the phone's share menu (Messenger, Viber, SMS) instead of WhatsApp; committed 2026-12-12. Not released: needs a version bump, site deploy, new APK and iOS build | Open |
 
 ## Done
 
