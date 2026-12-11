@@ -16,7 +16,7 @@ The same code runs in two modes, chosen by `js/config.js`:
 - Schedule: weekly grid per location, colour-coded by staffing (full, staffed, needs more, empty).
     - Key persons and coordinators assign and remove volunteers, with a ✓ on people whose availability matches the shift.
     - Volunteers see the schedule and can cancel their own shifts. They book for themselves only if a coordinator turns that on in Settings; it is off by default.
-    - Team list can be shared to WhatsApp or copied for group chats.
+    - Team list can be shared through the phone's share menu (Messenger, Viber, SMS...) or copied for group chats.
 - Booking rules (Settings): whether volunteers may book for themselves, home-location restriction, weekly shift limit, booking window, self-cancel cut-off.
     - With self-booking on, volunteers can book their congregation's location and New Clark City (open to TL3, TL4 and TL5).
     - No double-booking across locations; shift capacity and minimum team size per location.

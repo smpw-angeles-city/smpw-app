@@ -196,7 +196,6 @@ export function buildICS(events) {
   return lines.join('\r\n');
 }
 
-export const whatsappLink = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 export const smsLink = (text) => `sms:?&body=${encodeURIComponent(text)}`;
 export const mailLink = (to, subject, body) =>
   `mailto:${encodeURIComponent(to || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -208,4 +207,18 @@ export async function copyText(text) {
   } catch {
     toast('Could not copy – please copy manually', 'error');
   }
+}
+
+// Opens the phone's share menu (Messenger, Viber, SMS...) with the text. In the app this is Capacitor's
+// Share plugin, because Android's web view has no navigator.share; in a browser it is navigator.share.
+// Where neither exists (most computers), the text is copied so it can be pasted into a chat.
+export async function shareText(text, title = 'SMPW shift') {
+  const native = window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.Share : null;
+  try {
+    if (native) return void (await native.share({ title, text, dialogTitle: 'Share with your team' }));
+    if (navigator.share) return void (await navigator.share({ title, text }));
+  } catch (e) {
+    if (e?.name === 'AbortError' || /cancel/i.test(e?.message || '')) return; // closed the menu
+  }
+  await copyText(text);
 }

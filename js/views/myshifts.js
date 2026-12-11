@@ -1,4 +1,4 @@
-import { html, fmtDate, fromISO, slotLabel, slotStart, slotHours, whatsappLink } from '../utils.js';
+import { html, fmtDate, fromISO, slotLabel, slotStart, slotHours, shareText } from '../utils.js';
 import { store } from '../store.js';
 import { refresh } from '../router.js';
 import { openShift, exportShiftICS, teamMessage, confirmShift, declineShift } from './shift.js';
@@ -28,7 +28,7 @@ export function myShiftsView(root) {
         </div>` : html`<div class="row-actions">
           <button class="btn btn-sm" data-open="${b.id}">Details</button>
           <button class="btn btn-sm" data-ics="${b.id}">Calendar</button>
-          <a class="btn btn-sm" target="_blank" rel="noopener" href="${whatsappLink(teamMessage(loc, b.date, b.slot))}">Share</a>
+          <button class="btn btn-sm" data-share="${b.id}">Share</button>
         </div>`}
         ${!isPast && b.awaiting ? html`<div class="row-actions confirm-actions">
           <button class="btn btn-sm btn-primary" data-confirm="${b.id}">Confirm</button>
@@ -73,6 +73,11 @@ export function myShiftsView(root) {
     }
     const c = e.target.closest('[data-ics]');
     if (c) exportShiftICS([store.booking(c.dataset.ics)]);
+    const sh = e.target.closest('[data-share]');
+    if (sh) {
+      const b = store.booking(sh.dataset.share);
+      shareText(teamMessage(store.location(b.locationId), b.date, b.slot));
+    }
   });
   root.querySelector('#ics-all')?.addEventListener('click', () => exportShiftICS(upcoming));
 }

@@ -1,7 +1,7 @@
 // Shift detail modal shared by the schedule, dashboard and My Shifts views.
 import {
   html, openModal, toast, confirmDialog, busy, fmtLongDate, fmtDate, slotLabel, slotStart, slotPeriod, fromISO,
-  whatsappLink, copyText, download, buildICS, DAY_NAMES,
+  shareText, copyText, download, buildICS, DAY_NAMES,
 } from '../utils.js';
 import { store } from '../store.js';
 import { REPORT_KINDS, REPORT_LABEL, congregationLabel } from '../shared/rules.js';
@@ -166,7 +166,7 @@ export function openShift(locId, date, slot, onChange) {
       <p class="hint">✓ = available on ${DAY_NAMES[fromISO(date).getDay()]} ${({ M: 'morning', A: 'afternoon', E: 'evening' })[slotPeriod(slot)]}s according to the availability in their profile.</p>` : ''}
 
     <div class="actions wrap">
-      ${manage ? html`<a class="btn btn-sm" target="_blank" rel="noopener" href="${whatsappLink(teamMessage(loc, date, slot))}">Share on WhatsApp</a>
+      ${manage ? html`<button class="btn btn-sm" data-share>Share with team</button>
         <button class="btn btn-sm" data-copy>Copy team message</button>` : ''}
       ${mine ? html`<button class="btn btn-sm" data-ics>Add to calendar</button>` : ''}
       ${canSelfBook ? html`<button class="btn btn-primary" data-book>Book this shift</button>` : ''}
@@ -229,6 +229,8 @@ export function openShift(locId, date, slot, onChange) {
         if (!r.ok) return failed(r);
         done('Report saved. Thank you.');
       });
+    } else if (t.closest('[data-share]')) {
+      shareText(teamMessage(loc, date, slot));
     } else if (t.closest('[data-copy]')) {
       copyText(teamMessage(loc, date, slot));
     } else if (t.closest('[data-ics]')) {
