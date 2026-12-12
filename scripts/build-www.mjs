@@ -14,6 +14,13 @@ for (const name of ['index.html', 'manifest.webmanifest', 'assets', 'css', 'js']
 }
 await cp(new URL('mobile/config.js', root), new URL('js/config.js', out));
 
+// In the app, pages do not zoom (pinch or double-tap), like any phone app. The website keeps zoom.
+const indexFile = new URL('index.html', out);
+const index = await readFile(indexFile, 'utf8');
+const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
+if (!index.includes(viewport)) throw new Error('index.html: viewport meta tag not found');
+await writeFile(indexFile, index.replace(viewport, viewport.replace('viewport-fit=cover', 'viewport-fit=cover, maximum-scale=1, user-scalable=no')));
+
 const [major, minor, patch] = VERSION.split('.').map(Number);
 const gradleFile = new URL('android/app/build.gradle', root);
 const gradle = (await readFile(gradleFile, 'utf8'))

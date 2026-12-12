@@ -3,7 +3,7 @@
 // The profile adds gender, how the person serves and their availability.
 // Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
 // and circuit overseer, and the app only records that the application was approved and when.
-import { html, todayISO, ageOn, confirmDialog } from '../utils.js';
+import { html, todayISO, ageOn, confirmDialog, foldSections, unfoldSections } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING, congregationLabel, isCongregation } from '../shared/rules.js';
 import { CONGREGATIONS } from '../shared/congregations.js';
@@ -219,7 +219,7 @@ function approvalFields(u, me) {
  */
 export function volunteerForm(u = {}, mode = 'manage', me = null) {
   return html`
-  <form id="vol-form" class="form" novalidate>
+  <form id="vol-form" class="form" data-mode="${mode}" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
     ${basicsFields(u, mode)}
     ${mode === 'apply' ? html`${trainingFields(u, { required: true })}${privacyConsentFields()}` : detailFields(u, mode)}
@@ -230,6 +230,8 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 
 export function bindVolunteerForm(form) {
   bindTrainingFields(form);
+  // Sign-up stays fully open: everything in it still has to be filled in.
+  if (form.dataset.mode !== 'apply') foldSections(form);
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {
     const n = normalizePHMobile(mobile.value);
@@ -308,6 +310,7 @@ export function showFormErrors(form, errors) {
   const box = form.querySelector('.form-error');
   box.hidden = !errors.length;
   box.textContent = errors.join(' ');
+  if (errors.length) unfoldSections(form);
   if (errors.length) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 

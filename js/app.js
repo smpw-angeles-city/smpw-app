@@ -1,4 +1,4 @@
-import { html, raw, initials, toISO, fromISO, startOfWeek } from './utils.js';
+import { html, raw, initials, toISO, fromISO, startOfWeek, openModal } from './utils.js';
 import { store, platform } from './store.js';
 import { needsTrainingAnswer, openTrainingPrompt } from './views/training.js';
 import { startPush } from './push.js';
@@ -25,6 +25,8 @@ const ICONS = {
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   menu: 'M3 6h18M3 12h18M3 18h18',
+  more: 'M4.5 12h1M11.5 12h1M18.5 12h1',
+  chevron: 'M9 6l6 6-6 6',
 };
 const icon = (name) => raw(`<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`);
 
@@ -44,6 +46,9 @@ const ROUTES = {
   settings: { label: 'Settings', icon: 'gear', roles: ['admin'], view: settingsView },
 };
 const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
+// Phones: these screens are tabs at the bottom; every other screen is under More.
+const TABS = { dashboard: 'Home', schedule: 'Schedule', 'my-shifts': 'My Shifts', notifications: 'Alerts' };
+const platformLabel = () => ({ android: 'Android app', ios: 'iPhone app' })[platform()] || 'Website';
 
 const allowed = (me, key) => {
   const r = ROUTES[key];
@@ -72,7 +77,7 @@ function shell(me, active) {
           <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
         </div>
         <button class="btn btn-sm btn-block" id="logout">${icon('logout')} ${store.demo ? 'Switch profile' : 'Sign out'}</button>
-        <small class="app-version">Version ${store.version} · ${({ android: 'Android app', ios: 'iPhone app' })[platform()] || 'Website'}</small>
+        <small class="app-version">Version ${store.version} · ${platformLabel()}</small>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
@@ -85,7 +90,33 @@ function shell(me, active) {
       ${banner ? html`<div class="demo-banner">${banner}</div>` : ''}
       <main id="view" class="view"></main>
     </div>
+    <nav class="tabbar" aria-label="Main">
+      ${nav.filter(([k]) => TABS[k]).map(([k, r]) => html`<a href="#/${k}" class="${k === active ? 'active' : ''}">${icon(r.icon)}<span>${TABS[k]}</span>
+        ${k === 'notifications' && unread ? html`<span class="badge">${unread}</span>` : ''}</a>`)}
+      <button type="button" id="more" class="${TABS[active] ? '' : 'active'}">${icon('more')}<span>More</span></button>
+    </nav>
   </div>`;
+}
+
+// Phones: the screens that are not tabs, the person signed in, sign out and the app version.
+function openMore(me, active) {
+  const rest = Object.entries(ROUTES).filter(([k]) => allowed(me, k) && !TABS[k]);
+  openModal('More', html`
+    <div class="more-me">
+      <span class="avatar">${initials(me.name)}</span>
+      <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
+    </div>
+    <nav class="more-list">
+      ${rest.map(([k, r]) => html`<a href="#/${k}" data-close class="${k === active ? 'active' : ''}">${icon(r.icon)}<span>${r.label}</span>${icon('chevron')}</a>`)}
+    </nav>
+    <button class="btn btn-block" id="more-logout">${icon('logout')} ${store.demo ? 'Switch profile' : 'Sign out'}</button>
+    <p class="app-version">Version ${store.version} · ${platformLabel()}</p>`, {
+    onMount: ({ el, close }) => el.querySelector('#more-logout').addEventListener('click', async () => {
+      close();
+      await store.logout();
+      navigate('login');
+    }),
+  });
 }
 
 // Bookings older than the start of last month are fetched only when a screen asks for them.
@@ -156,6 +187,7 @@ async function render() {
   app.querySelector('#menu').addEventListener('click', () => toggle(true));
   app.querySelector('#scrim').addEventListener('click', () => toggle(false));
   sidebar.addEventListener('click', (e) => e.target.closest('nav a') && toggle(false));
+  app.querySelector('#more').addEventListener('click', () => openMore(me, path));
   app.querySelector('#logout').addEventListener('click', async () => {
     await store.logout();
     navigate('login');
@@ -166,11 +198,11 @@ async function render() {
 store.subscribe(() => {
   if (!store.current()) return;
   const n = store.unreadCount();
-  document.querySelectorAll('.sidebar nav a[href="#/notifications"] .badge, .topbar .bell .badge').forEach((b) => b.remove());
-  if (n) {
-    document.querySelector('.sidebar nav a[href="#/notifications"]')?.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`);
-    document.querySelector('.topbar .bell')?.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`);
-  }
+  const holders = '.sidebar nav a[href="#/notifications"], .tabbar a[href="#/notifications"], .topbar .bell';
+  document.querySelectorAll(holders).forEach((h) => {
+    h.querySelector('.badge')?.remove();
+    if (n) h.insertAdjacentHTML('beforeend', `<span class="badge">${n}</span>`);
+  });
 });
 
 // Another tab changed the sample data or signed in or out: re-render this one.

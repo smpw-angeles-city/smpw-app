@@ -456,3 +456,106 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .cong-table td, .cong-table th { white-space: nowrap; }
 .training-fields.needs-answer { border-left: 3px solid var(--warn); padding-left: 12px; background: var(--warn-bg); border-radius: var(--radius-sm); }
 .training-card { border-left: 4px solid var(--warn); }
+
+/* ---------- Phone app layout ----------
+   On phones (640px wide or less, the app and phone browsers) the site behaves like an app:
+   a tab bar at the bottom instead of the side menu, pop-ups as sheets from the bottom,
+   long forms folded into sections, 16px form text (iOS zooms the page into smaller text). */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+button, .btn, .tabbar a, .more-list a, .fold-head { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.btn:active { transform: scale(.98); }
+.tabbar { display: none; }
+@media (hover: none) {
+  .btn:hover { background: var(--surface); border-color: var(--border); }
+  .btn-primary:hover { background: var(--brand-600); border-color: var(--brand-600); }
+  .btn-danger:hover { background: var(--bad); }
+}
+
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  input, select, textarea { font-size: 16px; min-height: 44px; }
+  textarea { min-height: 88px; }
+  input[type=checkbox], input[type=radio] { min-height: 0; width: 20px; height: 20px; }
+  label.inline, .form label.inline { min-height: 36px; }
+  .btn { min-height: 44px; padding: 10px 16px; }
+  .btn-sm { min-height: 36px; padding: 6px 12px; font-size: .88rem; }
+
+  /* Top bar: the screen's title; the menu and the bell are in the tab bar */
+  .sidebar, .scrim, .topbar .menu-btn, .topbar .bell { display: none !important; }
+  .topbar { justify-content: center; padding: max(12px, env(safe-area-inset-top)) 16px 12px; }
+  .topbar-title { flex: none; font-size: 1.05rem; }
+  .view { padding: 14px 14px calc(86px + env(safe-area-inset-bottom)); }
+  /* The top bar already names the screen; titles that add something (greeting, month) are marked keep */
+  .view > .page-head .page-title:not(.keep), .view > .page-title:not(.keep) { display: none; }
+
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    background: rgba(255, 255, 255, .96); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border); padding: 6px 4px max(6px, env(safe-area-inset-bottom));
+  }
+  .tabbar a, .tabbar button {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; position: relative; min-height: 48px;
+    padding: 4px 0; border: 0; background: none; font: inherit; font-size: .7rem; font-weight: 600; color: var(--muted); cursor: pointer;
+  }
+  .tabbar a:hover { text-decoration: none; }
+  .tabbar .ico { width: 24px; height: 24px; }
+  .tabbar .active { color: var(--brand-600); }
+  .tabbar .badge { position: absolute; top: 0; left: calc(50% + 4px); min-width: 18px; height: 18px; font-size: .65rem; }
+  #toasts { bottom: calc(90px + env(safe-area-inset-bottom)); }
+
+  /* Pop-ups slide up from the bottom, full width, with their main buttons kept in reach */
+  .modal, .modal-wide {
+    width: 100%; max-width: 100%; margin: auto 0 0; max-height: 92vh; max-height: 92dvh;
+    border-radius: 18px 18px 0 0; animation: sheet-up .22s ease-out;
+  }
+  .modal-head { padding: 20px 16px 10px; }
+  .modal-head::before {
+    content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 2px; background: #c9d3e0;
+  }
+  .modal-body { padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .modal-body > .actions:last-child {
+    position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); z-index: 1; background: #fff;
+    margin: 16px -16px calc(-16px - env(safe-area-inset-bottom));
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border);
+  }
+  .modal-body > .actions:last-child .btn { flex: 1; }
+
+  /* More sheet */
+  .more-me { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .more-me strong, .more-me small { display: block; }
+  .more-me small { color: var(--muted); }
+  .more-list { display: grid; margin: 0 -16px 16px; }
+  .more-list a {
+    display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-height: 52px;
+    color: var(--text); font-weight: 500; border-bottom: 1px solid var(--border);
+  }
+  .more-list a:hover { text-decoration: none; }
+  .more-list a.active { color: var(--brand-600); }
+  .more-list a span { flex: 1; }
+  .more-list a .ico:last-child { width: 18px; height: 18px; color: var(--muted); }
+  .modal .app-version { color: var(--muted); margin: 12px 0 0; }
+
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Folded form sections: made on phones, but styled at any width so turning the phone sideways keeps them working */
+.form fieldset.fold { padding: 0 0 14px; gap: 12px; border-radius: var(--radius); background: var(--surface); }
+.form fieldset.fold.collapsed { padding-bottom: 0; }
+.fold > legend { float: left; width: 100%; padding: 0; margin: 0; }
+.fold > :not(legend) { margin-inline: 14px; }
+.fold.collapsed > :not(legend) { display: none !important; }
+.fold.training-fields.needs-answer { padding-left: 0; }
+.fold-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t c" "s c"; gap: 2px 10px;
+  align-items: center; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.fold-title { grid-area: t; font-weight: 700; color: var(--brand-700); }
+.fold-sum { grid-area: s; color: var(--muted); font-size: .85rem; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fold:not(.collapsed) .fold-sum { display: none; }
+.fold-chev {
+  grid-area: c; width: 9px; height: 9px; margin: 0 4px 4px 0;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s;
+}
+.fold:not(.collapsed) .fold-chev { transform: rotate(-135deg); margin-bottom: -4px; }

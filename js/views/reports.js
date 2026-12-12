@@ -53,7 +53,7 @@ export function reportsView(root, params) {
 
   root.innerHTML = String(html`
     <div class="page-head">
-      <h1 class="page-title">Reports · ${monthLabel}</h1>
+      <h1 class="page-title keep">Reports · ${monthLabel}</h1>
       <div class="actions">
         <input type="month" id="month" value="${month}" aria-label="Month">
         <button class="btn" id="csv">Export bookings CSV</button>

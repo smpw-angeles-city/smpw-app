@@ -223,7 +223,7 @@ export function dashboardView(root) {
   const me = store.current();
   const hello = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
   root.innerHTML = String(html`
-    <h1 class="page-title">${hello}, ${me.firstName || me.name}</h1>
+    <h1 class="page-title keep">${hello}, ${me.firstName || me.name}</h1>
     ${store.isManager(me) ? managerDashboard(me) : volunteerDashboard(me)}`);
 
   root.addEventListener('click', async (e) => {

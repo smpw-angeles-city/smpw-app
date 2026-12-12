@@ -94,6 +94,55 @@ export function toast(msg, type = 'info') {
   setTimeout(() => el.remove(), 3700);
 }
 
+// Phone-sized screen: the layout switches to the app style (bottom tabs, bottom sheets, folded forms).
+export const isPhone = () => window.matchMedia('(max-width: 640px)').matches;
+
+// On phones, each section (fieldset) of a long form folds into one line: its title and a summary of the
+// answers. Sections that still need an answer start open; tapping the line opens or closes a section.
+export function foldSections(form) {
+  if (!isPhone()) return;
+  for (const set of form.querySelectorAll(':scope > fieldset')) {
+    const legend = set.querySelector(':scope > legend');
+    if (!legend) continue;
+    const title = legend.textContent.trim();
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'fold-head';
+    head.innerHTML = '<span class="fold-title"></span><span class="fold-sum"></span><span class="fold-chev" aria-hidden="true"></span>';
+    head.querySelector('.fold-title').textContent = title;
+    legend.replaceChildren(head);
+    set.classList.add('fold');
+    const update = () => { head.querySelector('.fold-sum').textContent = foldSummary(set); };
+    const setOpen = (open) => {
+      set.classList.toggle('collapsed', !open);
+      head.setAttribute('aria-expanded', String(open));
+      update();
+    };
+    head.addEventListener('click', () => setOpen(set.classList.contains('collapsed')));
+    set.addEventListener('change', update);
+    const empty = [...set.querySelectorAll('[required]')].some((el) => (el.type === 'checkbox' ? !el.checked : !el.value));
+    setOpen(set.classList.contains('needs-answer') || empty);
+  }
+}
+
+// Opens every folded section, e.g. so a form's errors can be seen.
+export const unfoldSections = (form) => form.querySelectorAll('.fold.collapsed .fold-head').forEach((h) => h.click());
+
+function foldSummary(set) {
+  const parts = [];
+  for (const el of set.querySelectorAll('input, select, textarea')) {
+    if (el.type === 'hidden' || el.closest('[hidden]')) continue;
+    if (el.type === 'checkbox' || el.type === 'radio') {
+      if (el.checked) parts.push(el.closest('label')?.textContent.trim() || 'Yes');
+    } else if (el.tagName === 'SELECT') {
+      if (el.value) parts.push(el.selectedOptions[0]?.textContent.trim());
+    } else if (el.value.trim()) {
+      parts.push(el.type === 'date' ? fmtDate(el.value, { month: 'short', day: 'numeric', year: 'numeric' }) : el.value.trim());
+    }
+  }
+  return parts.filter(Boolean).join(' · ') || 'Not filled in';
+}
+
 export function openModal(title, body, { wide = false, onMount } = {}) {
   const dlg = document.createElement('dialog');
   dlg.className = `modal${wide ? ' modal-wide' : ''}`;
