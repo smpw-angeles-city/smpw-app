@@ -5,8 +5,7 @@
 // and circuit overseer, and the app only records that the application was approved and when.
 import { html, todayISO, ageOn, confirmDialog, foldSections, unfoldSections } from '../utils.js';
 import { store } from '../store.js';
-import { SERVING, congregationLabel, isCongregation } from '../shared/rules.js';
-import { CONGREGATIONS } from '../shared/congregations.js';
+import { SERVING, ROLE_CHOICES, validTitle } from '../shared/rules.js';
 import { trainingFields, bindTrainingFields, readTrainingFields } from './training.js';
 import { PREPARATION } from '../shared/rules.js';
 
@@ -50,16 +49,17 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Users created before middle initials stored a middle name.
 export const middleInitialOf = (u) => (u.middleInitial || u.middleName || '').trim().charAt(0).toUpperCase();
 
-// The official list only, grouped and sorted by circuit section.
-export const SECTIONS = [...new Set(CONGREGATIONS.map((c) => c.section))];
+// The congregations open for sign-up, grouped by circuit section, plus the person's own if it was since hidden.
 function congregationSelect(value) {
+  const list = store.congregations().concat(value && store.congregation(value)?.active === false ? [store.congregation(value)] : []);
+  const sections = [...new Set(list.map((c) => c.section))];
   return html`
     <select name="congregation" required>
       <option value="">Select congregation…</option>
-      ${value && !isCongregation(value) ? html`<option value="" selected disabled>${value} (not on the official list: please choose again)</option>` : ''}
-      ${SECTIONS.map((s) => html`
-        <optgroup label="${s}">
-          ${CONGREGATIONS.filter((c) => c.section === s).map((c) => html`<option value="${c.name}" ${sel(c.name === value)}>${congregationLabel(c.name)}</option>`)}
+      ${value && !store.congregation(value) ? html`<option value="" selected disabled>${value} (not on the list: please choose again)</option>` : ''}
+      ${sections.map((s) => html`
+        <optgroup label="${s || 'Other'}">
+          ${list.filter((c) => c.section === s).map((c) => html`<option value="${c.name}" ${sel(c.name === value)}>${store.congregationLabel(c.name)}</option>`)}
         </optgroup>`)}
     </select>`;
 }
@@ -196,10 +196,9 @@ function approvalFields(u, me) {
       <div class="grid-2">
         <label>App role
           <select name="role">
-            <option value="volunteer" ${sel((u.role || 'volunteer') === 'volunteer')}>Volunteer</option>
-            <option value="keyman" ${sel(u.role === 'keyman')}>Location Keyman</option>
-            <option value="admin" ${sel(u.role === 'admin')}>Coordinator</option>
+            ${ROLE_CHOICES.map(([role, title, label]) => html`<option value="${role}:${title}" ${sel((u.role || 'volunteer') === role && validTitle(role, u.title || '') === title)}>${label}</option>`)}
           </select>
+          <small class="muted">Assistants and the Circuit Overseer have the same access as the role they assist.</small>
         </label>
         <div class="field">
           <span class="field-label">Location Keyman for</span>
@@ -279,7 +278,7 @@ export function readVolunteerForm(form, mode, existing = null) {
     data.s73ApprovedDate = get('s73ApprovedDate');
     data.notes = get('notes');
     if (form.querySelector('select[name=role]')) {
-      data.role = get('role');
+      [data.role, data.title = ''] = get('role').split(':');
       data.locationIds = fd.getAll('locationIds');
     }
   }

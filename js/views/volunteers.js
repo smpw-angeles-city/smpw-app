@@ -1,6 +1,5 @@
 import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
 import { store } from '../store.js';
-import { congregationLabel } from '../shared/rules.js';
 import { answerLabel } from './training.js';
 import { PREPARATION } from '../shared/rules.js';
 
@@ -26,7 +25,6 @@ import {
   minorTag, approveAllowed, clientLabel,
 } from './forms.js';
 
-const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
 // Age groups for the volunteers filter: [label, lowest age, highest age]; 'none' is people with no birthdate.
 const AGE_GROUPS = {
   minor: ['Under 18', 0, 17],
@@ -89,7 +87,7 @@ export function volunteersView(root, params) {
     .filter((u) => !f.loc || u.homeLocationId === f.loc)
     .filter((u) => inAgeGroup(ageOf(u), f.age))
     .filter((u) => inTraining(u, f.training))
-    .filter((u) => !f.q || `${u.name} ${congregationLabel(u.congregation)} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
+    .filter((u) => !f.q || `${u.name} ${store.congregationLabel(u.congregation)} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
     .sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || a.name.localeCompare(b.name));
 
   const stats = (u) => {
@@ -133,9 +131,9 @@ export function volunteersView(root, params) {
           ${list.map((u) => {
             const s = stats(u);
             return html`<tr>
-              <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${ROLE_LABEL[u.role]}</span>` : ''}
+              <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${store.roleLabel(u)}</span>` : ''}
                 <small class="block">${u.mobile || u.email || ''}</small></td>
-              <td>${u.congregation ? congregationLabel(u.congregation) : '—'}</td>
+              <td>${u.congregation ? store.congregationLabel(u.congregation) : '—'}</td>
               <td class="num">${ageOf(u) ?? '—'}${minorTag(u)}</td>
               <td>${store.location(u.homeLocationId)?.name || '—'}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
@@ -205,7 +203,7 @@ export function profileView(root) {
     <div class="card">
       <div class="profile-status">
         <span class="status status-${me.status}">${STATUS_LABEL[me.status] || me.status}</span>
-        <span class="muted">${ROLE_LABEL[me.role]}${me.homeLocationId ? ` · Home location: ${store.location(me.homeLocationId)?.name}` : ''}</span>
+        <span class="muted">${store.roleLabel(me)}${me.homeLocationId ? ` · Home location: ${store.location(me.homeLocationId)?.name}` : ''}</span>
       </div>
       ${volunteerForm(me, 'profile', me)}
       <div class="actions"><button class="btn btn-primary" id="save">Save changes</button></div>

@@ -10,6 +10,7 @@ import { scheduleView } from './views/schedule.js';
 import { myShiftsView } from './views/myshifts.js';
 import { volunteersView, profileView } from './views/volunteers.js';
 import { locationsView } from './views/locations.js';
+import { congregationsView } from './views/congregations.js';
 import { reportsView } from './views/reports.js';
 import { notificationsView, directoryView, settingsView } from './views/misc.js';
 
@@ -20,6 +21,7 @@ const ICONS = {
   users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   pin: 'M12 22s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   chart: 'M3 3v18h18M8 17V11M13 17V7M18 17v-4',
+  church: 'M12 2v4M10 4h4M5 21V11l7-5 7 5v10M5 21h14M10 21v-5h4v5',
   bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
   book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
   user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
@@ -40,13 +42,13 @@ const ROUTES = {
   'my-shifts': { label: 'My Shifts', icon: 'check', roles: ALL, view: myShiftsView },
   volunteers: { label: 'Volunteers', icon: 'users', roles: STAFF, view: volunteersView },
   locations: { label: 'Locations', icon: 'pin', roles: STAFF, view: locationsView },
+  congregations: { label: 'Congregations', icon: 'church', roles: ['admin'], view: congregationsView },
   reports: { label: 'Reports', icon: 'chart', roles: STAFF, view: reportsView },
   notifications: { label: 'Notifications', icon: 'bell', roles: ALL, view: notificationsView, pendingOk: true },
   directory: { label: 'Directory', icon: 'book', roles: ALL, view: directoryView, pendingOk: true },
   profile: { label: 'My Profile', icon: 'user', roles: ALL, view: profileView, pendingOk: true },
   settings: { label: 'Settings', icon: 'gear', roles: ['admin'], view: settingsView },
 };
-const ROLE_LABEL = { admin: 'Coordinator', keyman: 'Location Keyman', volunteer: 'Volunteer' };
 // Phones: these screens are tabs at the bottom; every other screen is under More.
 const TABS = { dashboard: 'Home', schedule: 'Schedule', 'my-shifts': 'My Shifts', notifications: 'Alerts' };
 const platformLabel = () => ({ android: 'Android app', ios: 'iPhone app' })[platform()] || 'Website';
@@ -75,7 +77,7 @@ function shell(me, active) {
       <div class="sidebar-foot">
         <div class="me">
           <span class="avatar">${initials(me.name)}</span>
-          <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
+          <span><strong>${me.name}</strong><small>${store.roleLabel(me)}</small></span>
         </div>
         <button class="btn btn-sm btn-block" id="logout">${icon('logout')} ${store.demo ? 'Switch profile' : 'Sign out'}</button>
         <small class="app-version">Version ${store.version} · ${platformLabel()}</small>
@@ -105,7 +107,7 @@ function openMore(me, active) {
   openModal('More', html`
     <div class="more-me">
       <span class="avatar">${initials(me.name)}</span>
-      <span><strong>${me.name}</strong><small>${ROLE_LABEL[me.role]}</small></span>
+      <span><strong>${me.name}</strong><small>${store.roleLabel(me)}</small></span>
     </div>
     <nav class="more-list">
       ${rest.map(([k, r]) => html`<a href="#/${k}" data-close class="${k === active ? 'active' : ''}">${icon(r.icon)}<span>${r.label}</span>${icon('chevron')}</a>`)}

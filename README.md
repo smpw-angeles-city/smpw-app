@@ -23,6 +23,10 @@ The same code runs in two modes, chosen by `js/config.js`:
 - My Shifts: upcoming and past shifts, add to phone calendar (.ics with a 12-hour reminder), share.
 - Notifications (in-app): assignment, removal, cancellation, approval, new sign-ups, next-day reminders.
 - Locations: days, time slots, capacity, key persons, congregations, closed dates (closing a day cancels and notifies its bookings).
+- Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from sign-up.
+    - Renaming moves its people with it; a congregation people still belong to cannot be removed.
+    - The list starts from `js/shared/congregations.js` the first time a database is used.
+- Roles: Volunteer, Location Keyman and Coordinator. Titles within a role give the same access as the role: Location Keyman Assistant (a Location Keyman), Coordinator Assistant and Circuit Overseer (CO) (both coordinators).
 - Reports: monthly coverage per location, hours per publisher and congregation, CSV export, print.
 - Directory: each location with its key persons and their contact numbers.
 - Data: export, import and reset of the sample data (Settings, coordinators only, demo only).

@@ -5,8 +5,9 @@
 import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  PREPARATION, PREPARATION_FIELDS, homeLocationFor, isCongregation, isManager, shiftNeeds, shiftText, unansweredPreparation,
+  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, shiftNeeds, shiftText, unansweredPreparation, validTitle,
 } from './rules.js';
+import { CONGREGATIONS } from './congregations.js';
 
 const fail = (error) => ({ ok: false, error });
 const NOT_ALLOWED = 'You do not have permission to do that.';
@@ -19,7 +20,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
   'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications', ...PREPARATION_FIELDS];
 const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
-const ADMIN_FIELDS = ['role', 'locationIds'];
+const ADMIN_FIELDS = ['role', 'title', 'locationIds'];
 
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const list = (v) => (Array.isArray(v) ? v.slice(0, 30).map((x) => text(x, 80)).filter(Boolean) : []);
@@ -29,6 +30,7 @@ function cleanField(k, v) {
   if (k === 'availability') return Object.fromEntries(WEEKDAYS.map((d) => [d, AVAIL.includes(v?.[d]) ? v[d] : 'NA']));
   if (k === 'servingAs') return SERVING.filter((s) => Array.isArray(v) && v.includes(s));
   if (k === 'locationIds') return list(v);
+  if (k === 'title') return text(v, 20);
   if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
   if (k === 'emailNotifications') return v !== false;
   if (k.endsWith('Attended')) return YES_NO.includes(v) ? v : '';
@@ -64,7 +66,7 @@ const awaitingConfirmation = (b) => !!b.createdBy && b.createdBy !== b.userId &&
 const CLIENT_PLATFORMS = ['android', 'ios', 'web'];
 const sameShift = (a, b) => a.locationId === b.locationId && a.date === b.date && a.slot === b.slot;
 const staffCard = (u) => ({
-  id: u.id, limited: true, role: u.role, status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
+  id: u.id, limited: true, role: u.role, title: u.title || '', status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
   locationIds: u.locationIds || [], homeLocationId: u.homeLocationId ?? null, congregation: '',
 });
 const selfView = (u) => {
@@ -72,6 +74,9 @@ const selfView = (u) => {
   const { notes, ...rest } = u; // notes are for Location Keymen only
   return rest;
 };
+// What everyone may see of a congregation; the number and e-mail are for coordinators.
+const publicCongregation = (c) => ({ id: c.id, name: c.name, city: c.city, section: c.section, active: c.active !== false });
+const byCongregation = (a, b) => (a.section || '').localeCompare(b.section || '') || a.name.localeCompare(b.name);
 const signupLocation = (l) => ({
   id: l.id, name: l.name, congregations: l.congregations || [], openToAll: !!l.openToAll, notes: l.notes || '',
   keyPersons: [], days: [], slots: [], closures: [],
@@ -139,6 +144,28 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       await notify(k.id, `${rec.name} has not attended ${what} yet.`, `volunteers?training=${missing[0].key}-no`);
     }
   }
+  // The congregation list. The first time it is read it is filled from the starting list, with the numbers
+  // and e-mails stored before congregations had records of their own.
+  async function listCongregations() {
+    const stored = await repo.listCongregations();
+    if (stored.length) return stored.sort(byCongregation);
+    const contacts = (await repo.getCongregationContacts()) || {};
+    const filled = CONGREGATIONS.map((c) => ({
+      id: congregationId(c.name), name: c.name, city: c.city, section: c.section,
+      number: contacts[c.name]?.number || '', email: contacts[c.name]?.email || '', active: true,
+    }));
+    for (const c of filled) await repo.putCongregation(c);
+    return filled.sort(byCongregation);
+  }
+  // A person's home location follows from their congregation: after a location's or congregation's list
+  // changes, everyone whose home location moved is updated.
+  async function rehome(locations) {
+    for (const u of await repo.listUsers()) {
+      if (!u.congregation) continue;
+      const home = homeLocationFor(u.congregation, locations);
+      if (home !== (u.homeLocationId ?? null)) await repo.putUser({ ...u, homeLocationId: home }, u.email || '');
+    }
+  }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
 
   // Removes a booking and tells whoever needs to know.
@@ -181,11 +208,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     }
   }
 
-  function validatePerson(rec) {
+  // `before` is the stored record: a congregation hidden from sign-up may be kept, but not newly chosen.
+  function validatePerson(rec, congregations, before = null) {
     if (!rec.firstName || !rec.lastName) return 'Enter the first and last name.';
     if (rec.email && !EMAIL_RE.test(rec.email)) return 'E-mail address looks incorrect.';
     if (!rec.congregation && rec.role === 'volunteer') return 'Select the congregation.';
-    if (rec.congregation && !isCongregation(rec.congregation)) return 'Choose the congregation from the list.';
+    const cong = rec.congregation && congregations.find((c) => c.name === rec.congregation);
+    if (rec.congregation && !cong) return 'Choose the congregation from the list.';
+    if (cong && cong.active === false && rec.congregation !== before?.congregation) return 'That congregation is not open for sign-up. Choose another.';
     return null;
   }
 
@@ -209,10 +239,11 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     async sync({ actor, email }, { from } = {}) {
       const now = clock();
       const today = todayManila(now);
-      const [settings, locations] = await Promise.all([getSettings(), repo.listLocations()]);
+      const [settings, locations, congregations] = await Promise.all([getSettings(), repo.listLocations(), listCongregations()]);
       if (!actor) {
         return {
           ok: true, me: null, email: email || '', settings, users: [], bookings: [], notifications: [],
+          congregations: congregations.filter((c) => c.active !== false).map(publicCongregation),
           bookingsFrom: today, locations: locations.filter((l) => l.active !== false).map(signupLocation),
         };
       }
@@ -239,7 +270,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const withContacts = (l) => ({
         ...l,
         contacts: users.filter((u) => u.role === 'keyman' && u.status === 'approved' && (u.locationIds || []).includes(l.id))
-          .map((u) => ({ name: u.name, mobile: u.mobile || '' })),
+          .map((u) => ({ name: u.name, mobile: u.mobile || '', ...(validTitle(u.role, u.title) ? { title: u.title } : {}) })),
       });
       const staff = isManager(actor);
       const visibleLocs = staff ? locations : locations.filter((l) => l.active !== false);
@@ -275,10 +306,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         else if (onShifts.has(u.id)) people.push(callable.has(u.id) ? withContact(publicCard(u), u) : publicCard(u));
       }
       const readAt = actor.notifReadAt || '';
-      // Each congregation's number and jwpub.org e-mail: for coordinators only.
-      const extra = actor.role === 'admin' ? { congregationContacts: (await repo.getCongregationContacts()) || {} } : {};
       return {
-        ...extra,
+        // Each congregation's number and jwpub.org e-mail: for coordinators only.
+        congregations: actor.role === 'admin' ? congregations : congregations.map(publicCongregation),
         ok: true, me: selfView(actor), email: actor.email || '', settings, locations: visibleLocs.map(withContacts),
         users: people, bookings, bookingsFrom: start,
         notifications: notifications.map((n) => ({ ...n, read: n.createdAt <= readAt })),
@@ -404,7 +434,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     // Create or edit a person. Which fields are honoured depends on who is asking.
     async saveUser({ actor }, { user: input } = {}) {
       if (!actor || !input) return fail(NOT_ALLOWED);
-      const locations = await repo.listLocations();
+      const [locations, congregations] = await Promise.all([repo.listLocations(), listCongregations()]);
       const existing = input.id ? await repo.getUser(String(input.id)) : null;
       if (input.id && !existing) return fail('Person not found.');
       const self = existing?.id === actor.id;
@@ -420,12 +450,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         if (!(k in input)) continue;
         const v = cleanField(k, input[k]);
         if (k === 'status' && (!STATUSES.includes(v) || self)) continue;
-        if (k === 'role' && (!ROLES.includes(v) || self)) continue; // nobody changes their own role or status
+        if ((k === 'role' || k === 'title') && self) continue; // nobody changes their own role, title or status
+        if (k === 'role' && !ROLES.includes(v)) continue;
         rec[k] = v;
       }
+      rec.title = validTitle(rec.role, rec.title || '');
       if (rec.locationIds?.length) rec.locationIds = rec.locationIds.filter((id) => locations.some((l) => l.id === id));
       for (const { key } of PREPARATION) if (rec[`${key}Attended`] !== 'yes') rec[`${key}Date`] = '';
-      const err = validatePerson(rec);
+      const err = validatePerson(rec, congregations, existing);
       if (err) return fail(err);
       finishPerson(rec, locations);
       if (!admin && !self && !canSeeVolunteer(actor, rec, locations)) {
@@ -457,7 +489,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     async submitApplication({ actor, email }, { data } = {}) {
       if (actor) return fail('You already have an account.');
       if (!data?.privacyConsent) return fail('Please tick the data privacy consent to continue.');
-      const locations = await repo.listLocations();
+      const [locations, congregations] = await Promise.all([repo.listLocations(), listCongregations()]);
       const rec = {
         id: randomId('u'), role: 'volunteer', status: 'pending', source: 'self', locationIds: [], createdAt: stamp(),
         privacyConsent: true, privacyConsentAt: stamp(), email: cleanField('email', email || data.email),
@@ -469,7 +501,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (!rec.email) return fail('Enter your e-mail address.');
       if (!rec.birthdate) return fail('Enter a valid birthdate.');
       if (!rec.mobile) return fail('Enter your mobile number.');
-      const err = validatePerson(rec);
+      const err = validatePerson(rec, congregations);
       if (err) return fail(err);
       if (await repo.getUserByEmail(rec.email)) return fail('An account with this e-mail address already exists. Please sign in instead.');
       finishPerson(rec, locations);
@@ -501,13 +533,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (input.id && !existing) return fail('Location not found.');
       const admin = actor.role === 'admin';
       if (!admin && !(existing && canManage(actor, existing.id))) return fail(NOT_ALLOWED);
+      const known = new Set((await listCongregations()).map((c) => c.name));
       const slots = [...new Set(list(input.slots))].sort();
       const rec = {
         ...(existing || { id: randomId('loc'), closures: [], active: true }),
         name: text(input.name), address: text(input.address), notes: text(input.notes),
         days: [...new Set((Array.isArray(input.days) ? input.days : []).map(Number).filter((d) => d >= 0 && d <= 6))],
         slots, capacity: int(input.capacity, 1, 10, 1), minPerShift: int(input.minPerShift, 1, 10, 1),
-        keyPersons: list(input.keyPersons), congregations: [...new Set((Array.isArray(input.congregations) ? input.congregations : []).filter(isCongregation))], openToAll: !!input.openToAll,
+        keyPersons: list(input.keyPersons), congregations: [...new Set((Array.isArray(input.congregations) ? input.congregations : []).filter((c) => known.has(c)))], openToAll: !!input.openToAll,
         special: !!input.special,
       };
       rec.events = existing?.events || [];
@@ -518,7 +551,63 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (bad.length) return fail(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
       if (rec.minPerShift > rec.capacity) return fail('Minimum cannot be more than the maximum.');
       await repo.putLocation(rec);
+      // People of the congregations just ticked or unticked move to their new home location.
+      const locations = await repo.listLocations();
+      await rehome(locations);
       return { ok: true, location: rec };
+    },
+
+    // Coordinators add and edit congregations. `locationId` (when given) is the location it belongs to, ''
+    // for none: its people then belong to the open-to-all location. Renaming moves everyone with it.
+    async saveCongregation({ actor }, { congregation: input } = {}) {
+      if (actor?.role !== 'admin' || !input) return fail(NOT_ALLOWED);
+      const congregations = await listCongregations();
+      const existing = input.id ? congregations.find((c) => c.id === input.id) : null;
+      if (input.id && !existing) return fail('Congregation not found.');
+      const rec = {
+        ...(existing || { id: randomId('cong') }),
+        name: text(input.name, 120), city: text(input.city, 80), section: text(input.section, 20).toUpperCase(),
+        number: text(input.number, 20), email: text(input.email).toLowerCase(), active: input.active !== false,
+      };
+      if (!rec.name) return fail('Enter the congregation name.');
+      if (rec.email && !EMAIL_RE.test(rec.email)) return fail('E-mail address looks incorrect.');
+      if (congregations.some((c) => c.id !== rec.id && c.name.toLowerCase() === rec.name.toLowerCase())) {
+        return fail('A congregation with this name already exists.');
+      }
+      let locations = await repo.listLocations();
+      const locationId = 'locationId' in input ? String(input.locationId || '') : null;
+      if (locationId && !locations.some((l) => l.id === locationId)) return fail('Location not found.');
+      await repo.putCongregation(rec);
+      const oldName = existing?.name;
+      if (oldName && oldName !== rec.name) {
+        for (const u of await repo.listUsers()) {
+          if (u.congregation === oldName) await repo.putUser({ ...u, congregation: rec.name }, u.email || '');
+        }
+      }
+      locations = locations.map((l) => {
+        let list = (l.congregations || []).map((c) => (c === oldName ? rec.name : c));
+        if (locationId !== null) list = list.filter((c) => c !== rec.name).concat(l.id === locationId ? [rec.name] : []);
+        return { ...l, congregations: list, changed: list.join('\n') !== (l.congregations || []).join('\n') };
+      });
+      for (const { changed, ...l } of locations) if (changed) await repo.putLocation(l);
+      await rehome(locations);
+      return { ok: true, congregation: rec };
+    },
+
+    // A congregation people still belong to is not removed: they are moved first, or it is hidden from sign-up.
+    async removeCongregation({ actor }, { congregationId: id } = {}) {
+      if (actor?.role !== 'admin') return fail(NOT_ALLOWED);
+      const cong = (await listCongregations()).find((c) => c.id === id);
+      if (!cong) return fail('Congregation not found.');
+      const members = (await repo.listUsers()).filter((u) => u.congregation === cong.name).length;
+      if (members) {
+        return fail(`${members} ${members === 1 ? 'person belongs' : 'people belong'} to ${cong.name}. Move them to another congregation first, or untick "Open for sign-up" to hide it.`);
+      }
+      for (const l of await repo.listLocations()) {
+        if ((l.congregations || []).includes(cong.name)) await repo.putLocation({ ...l, congregations: l.congregations.filter((c) => c !== cong.name) });
+      }
+      await repo.deleteCongregation(cong.id);
+      return { ok: true };
     },
 
     // Removing a location cancels its coming shifts, tells the volunteers, and unties its people.

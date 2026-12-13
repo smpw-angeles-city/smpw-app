@@ -14,6 +14,20 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
     async getCongregationContacts() { return copy(getDb().congregationContacts ?? null); },
     async putCongregationContacts(c) { getDb().congregationContacts = copy(c); done(); },
 
+    // Data saved before congregations were stored has no list yet.
+    async listCongregations() { return copy(getDb().congregations || []); },
+    async putCongregation(c) {
+      const db = getDb();
+      db.congregations = (db.congregations || []).filter((x) => x.id !== c.id);
+      db.congregations.push(copy(c));
+      done();
+    },
+    async deleteCongregation(id) {
+      const db = getDb();
+      db.congregations = (db.congregations || []).filter((x) => x.id !== id);
+      done();
+    },
+
     async listLocations() { return copy(getDb().locations); },
     async getLocation(id) { return copy(getDb().locations.find((l) => l.id === id) || null); },
     async putLocation(loc) {

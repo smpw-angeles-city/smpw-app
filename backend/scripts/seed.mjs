@@ -7,7 +7,7 @@
 // are never overwritten.
 import { readFileSync } from 'node:fs';
 import { createDynamoRepo } from '../src/dynamo-repo.js';
-import { homeLocationFor } from '../../js/shared/rules.js';
+import { homeLocationFor, validTitle } from '../../js/shared/rules.js';
 
 const file = process.argv[2];
 if (!file || !process.env.TABLE_NAME) {
@@ -53,7 +53,7 @@ for (const p of people) {
   const locationIds = (p.locationIds || []).filter((id) => locations.some((l) => l.id === id));
   const user = {
     id: `u-${slug(name)}-${Math.random().toString(36).slice(2, 8)}`, name, firstName: p.firstName, lastName: p.lastName,
-    email: p.email, mobile: p.mobile || '', congregation: p.congregation || '', role, status: 'approved', locationIds,
+    email: p.email, mobile: p.mobile || '', congregation: p.congregation || '', role, title: validTitle(role, p.title || ''), status: 'approved', locationIds,
     homeLocationId: p.congregation ? homeLocationFor(p.congregation, locations) : (role === 'keyman' ? locationIds[0] ?? null : null),
     source: 'seed', createdAt: now, approvedAt: now,
   };

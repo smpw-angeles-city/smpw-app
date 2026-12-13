@@ -45,7 +45,7 @@ export const demoBackend = {
     return r;
   },
   profiles: () => db.users.map((u) => ({
-    id: u.id, name: u.name, role: u.role, status: u.status, congregation: u.congregation,
+    id: u.id, name: u.name, role: u.role, title: u.title || '', status: u.status, congregation: u.congregation,
     homeLocationId: u.homeLocationId, locationIds: u.locationIds,
   })),
   login(id) {

@@ -1,11 +1,14 @@
 // Loads the official congregation list (a CSV export of the circuit's sheet: Circuit section, Number, Name,
-// City, Email) into the app.
+// City, Email) into the app. Coordinators can also add and edit congregations on the Congregations page.
 //
 //   node scripts/import-congregations.mjs <file.csv>
-//       rewrites js/shared/congregations.js: name, city and section only, which everyone sees at sign-up.
+//       rewrites js/shared/congregations.js, the starting list: name, city and section only. It is loaded
+//       into a database only when that database has no congregations yet.
 //   AWS_PROFILE=zealient AWS_REGION=ap-southeast-1 TABLE_NAME=smpw node scripts/import-congregations.mjs <file.csv> --contacts
-//       also stores each congregation's number and jwpub.org e-mail in the live table, where only
-//       coordinators can read them. They are never written to this repository, which is public.
+//       also adds each congregation to the live table, with its number and jwpub.org e-mail, which only
+//       coordinators can read. They are never written to this repository, which is public. Congregations
+//       already in the table keep their name, city, section and location; only an empty number or
+//       e-mail is filled in.
 import { readFile, writeFile } from 'node:fs/promises';
 
 const [file, flag] = process.argv.slice(2);
@@ -33,7 +36,16 @@ console.log(`js/shared/congregations.js: ${list.length} congregations`);
 
 if (flag === '--contacts') {
   const { createDynamoRepo } = await import('../backend/src/dynamo-repo.js');
+  const { congregationId } = await import('../js/shared/rules.js');
   const repo = createDynamoRepo({ tableName: process.env.TABLE_NAME });
-  await repo.putCongregationContacts(Object.fromEntries(list.map((c) => [c.name, { number: c.number, email: c.email.toLowerCase() }])));
-  console.log(`Stored ${list.length} numbers and e-mail addresses in ${process.env.TABLE_NAME}.`);
+  const stored = new Map((await repo.listCongregations()).map((c) => [c.name, c]));
+  let added = 0;
+  for (const c of list) {
+    const was = stored.get(c.name);
+    if (!was) added++;
+    await repo.putCongregation(was
+      ? { ...was, number: was.number || c.number, email: was.email || c.email.toLowerCase() }
+      : { id: congregationId(c.name), name: c.name, city: c.city, section: c.section, number: c.number, email: c.email.toLowerCase(), active: true });
+  }
+  console.log(`${process.env.TABLE_NAME}: ${added} congregations added, ${list.length - added} already there.`);
 }

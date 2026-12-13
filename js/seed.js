@@ -6,7 +6,7 @@ import { CONGREGATIONS } from './shared/congregations.js';
 
 const section = (s) => CONGREGATIONS.filter((c) => c.section === s).map((c) => c.name);
 
-export const DATA_VERSION = 4;
+export const DATA_VERSION = 5;
 
 export const DEFAULT_SLOTS = ['07:00-09:00', '09:00-11:00', '14:00-16:00', '16:00-18:00'];
 
@@ -105,20 +105,22 @@ export function buildSeed() {
   }));
 
   let staffCount = 0;
-  const staff = (id, name, role, locationIds) => {
+  const staff = (id, name, role, locationIds, title = '') => {
     const [firstName, ...rest] = name.split(' ');
     return {
-      id, name, firstName, lastName: rest.join(' '), role, status: 'approved', email: emailOf(name), congregation: '',
+      id, name, firstName, lastName: rest.join(' '), role, title, status: 'approved', email: emailOf(name), congregation: '',
       mobile: `0918 555 01${String(staffCount++).padStart(2, '0')}`,
       homeLocationId: locationIds[0] ?? null, locationIds, createdAt: now,
     };
   };
   const users = [
     staff('u-admin', 'SMPW Coordinator', 'admin', []),
-    staff('u-simon', 'Simon Herrera', 'admin', []),
+    staff('u-simon', 'Simon Herrera', 'admin', [], 'co'),
+    staff('u-lorenzo', 'Lorenzo Mendoza', 'admin', [], 'assistant'),
   ];
   for (const l of LOCATIONS) {
-    for (const kp of l.keyPersons) users.push(staff(`u-${kp.toLowerCase().replace(/[^a-z]+/g, '-')}`, kp, 'keyman', [l.id]));
+    // The second Location Keyman named for a location is an assistant.
+    l.keyPersons.forEach((kp, i) => users.push(staff(`u-${kp.toLowerCase().replace(/[^a-z]+/g, '-')}`, kp, 'keyman', [l.id], i ? 'assistant' : '')));
   }
 
   let n = 0;

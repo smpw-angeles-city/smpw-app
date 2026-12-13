@@ -1,17 +1,16 @@
 // Permission and booking rules shared by the browser and the server. Pure functions over plain records.
 import { addDaysISO, dayOfWeek, fmtDate, slotLabel, slotStartMs, slotsOverlap, todayManila, weekStartISO } from './dates.js';
-import { CONGREGATIONS } from './congregations.js';
 
-// Congregations come only from the official list. A stored congregation is the official name, e.g.
-// "South Maimpis - San Fernando City PAM"; people see it as "South Maimpis - San Fernando City - PM-03".
-const CONGREGATION_BY_NAME = new Map(CONGREGATIONS.map((c) => [c.name, c]));
-export const isCongregation = (name) => CONGREGATION_BY_NAME.has(name);
-export function congregationLabel(name, { section = true } = {}) {
-  const c = CONGREGATION_BY_NAME.get(name);
-  if (!c) return name || '';
-  const parts = [c.name.replace(/\s+-\s+.*$/, ''), c.city.replace(/\s*\(.*\)\s*$/, '')];
-  return (section ? [...parts, c.section] : parts).join(' - ');
+// Congregations are kept in the database and managed by coordinators (js/shared/congregations.js is only
+// the starting list). A person's record stores the congregation's name, e.g. "South Maimpis - San Fernando
+// City PAM"; people see it as "South Maimpis - San Fernando City - PM-03".
+export function congregationLabel(c, { section = true } = {}) {
+  if (!c) return '';
+  const parts = [c.name.replace(/\s+-\s+.*$/, ''), (c.city || '').replace(/\s*\(.*\)\s*$/, '')].filter(Boolean);
+  return (section && c.section ? [...parts, c.section] : parts).join(' - ');
 }
+// The id a congregation from the starting list is stored under, so loading it twice changes nothing.
+export const congregationId = (name) => `c-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
 export const DEFAULT_SETTINGS = {
   selfBooking: false, // off: only Location Keymen and coordinators put people on shifts
@@ -35,6 +34,22 @@ export const unansweredPreparation = (u) => (u && u.role === 'volunteer' && !['d
   ? PREPARATION.filter(({ key }) => !u[`${key}Attended`]) : []);
 export const STATUSES = ['approved', 'pending', 'inactive', 'declined'];
 export const ROLES = ['volunteer', 'keyman', 'admin'];
+// A title names a position within a role and changes nothing about what the person may do: a Circuit
+// Overseer and a Coordinator Assistant have a coordinator's access, a Location Keyman Assistant a
+// Location Keyman's. Stored as `title` next to `role`; '' for none.
+export const TITLES = { admin: ['co', 'assistant'], keyman: ['assistant'], volunteer: [] };
+// The choices offered when a coordinator sets someone's role, as [role, title, label].
+export const ROLE_CHOICES = [
+  ['volunteer', '', 'Volunteer'],
+  ['keyman', 'assistant', 'Location Keyman Assistant'],
+  ['keyman', '', 'Location Keyman'],
+  ['admin', 'assistant', 'Coordinator Assistant'],
+  ['admin', '', 'Coordinator'],
+  ['admin', 'co', 'Circuit Overseer (CO)'],
+];
+export const validTitle = (role, title) => ((TITLES[role] || []).includes(title) ? title : '');
+export const roleLabel = (u) =>
+  ROLE_CHOICES.find(([r, t]) => r === u?.role && t === validTitle(u.role, u.title || ''))?.[2] || '';
 // What a volunteer can report after a duty. An incident also goes to the coordinators.
 export const REPORT_KINDS = ['experience', 'incident', 'concern'];
 export const REPORT_LABEL = { experience: 'Notable experience', incident: 'Incident', concern: 'Concern' };

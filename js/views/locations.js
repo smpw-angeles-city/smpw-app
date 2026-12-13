@@ -1,21 +1,18 @@
 import { html, openModal, toast, confirmDialog, busy, fmtDate, slotLabel, isValidSlot, todayISO, DAY_SHORT, WEEK_ORDER } from '../utils.js';
 import { store } from '../store.js';
 import { refresh } from '../router.js';
-import { CONGREGATIONS } from '../shared/congregations.js';
-import { congregationLabel } from '../shared/rules.js';
-import { SECTIONS } from './forms.js';
 
-// Which congregations may join a location: ticks from the official list, by circuit section.
+// Which congregations may join a location: ticks from the congregation list, by circuit section.
 function congregationPicker(chosen) {
   return html`
     <div class="field cong-picker">
       <span class="field-label">Congregations that may join this location</span>
-      ${SECTIONS.map((s) => {
-        const list = CONGREGATIONS.filter((c) => c.section === s);
+      ${store.sections().map((s) => {
+        const list = store.congregations({ includeInactive: true }).filter((c) => c.section === s);
         return html`<fieldset class="cong-section">
-          <legend><label class="inline"><input type="checkbox" data-section="${s}" ${list.every((c) => chosen.includes(c.name)) ? 'checked' : ''}> ${s} (all ${list.length})</label></legend>
+          <legend><label class="inline"><input type="checkbox" data-section="${s}" ${list.every((c) => chosen.includes(c.name)) ? 'checked' : ''}> ${s || 'No section'} (all ${list.length})</label></legend>
           <div class="check-grid">
-            ${list.map((c) => html`<label class="inline"><input type="checkbox" name="congregations" value="${c.name}" data-in="${s}" ${chosen.includes(c.name) ? 'checked' : ''}> ${congregationLabel(c.name, { section: false })}</label>`)}
+            ${list.map((c) => html`<label class="inline"><input type="checkbox" name="congregations" value="${c.name}" data-in="${s}" ${chosen.includes(c.name) ? 'checked' : ''}> ${store.congregationLabel(c.name, { section: false })}</label>`)}
           </div>
         </fieldset>`;
       })}
@@ -154,7 +151,7 @@ export function locationsView(root) {
           <dt>Days</dt><dd>${l.special ? 'Only on the event dates below' : WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
           <dt>Time slots</dt><dd>${l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
           <dt>Per shift</dt><dd>${l.special ? 'Set for each event date' : `${l.minPerShift}–${l.capacity} publishers`}</dd>
-          <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.map((c) => congregationLabel(c, { section: false })).join(', ')}`}</dd>
+          <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.map((c) => store.congregationLabel(c, { section: false })).join(', ')}`}</dd>
         </dl>
         ${l.special ? html`
         <h3 class="section-title">Event dates</h3>

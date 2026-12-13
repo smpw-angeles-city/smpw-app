@@ -10,12 +10,13 @@ import { VERSION } from './version.js';
 
 const demo = config.mode !== 'api';
 const listeners = new Set();
-const EMPTY = { me: null, email: '', settings: {}, locations: [], users: [], bookings: [], notifications: [], bookingsFrom: '9999-12-31' };
+const EMPTY = { me: null, email: '', settings: {}, locations: [], congregations: [], users: [], bookings: [], notifications: [], bookingsFrom: '9999-12-31' };
 const OFFLINE = { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
 
 let backend = null;
 let snap = EMPTY;
 let usersById = new Map();
+let congsByName = new Map();
 let teams = new Map(); // "loc|date|slot" -> bookings
 let historyFrom = null; // earliest booking date requested so far
 let syncedAt = 0;
@@ -58,6 +59,7 @@ const apiBackend = {
 function adopt(s) {
   snap = s;
   usersById = new Map(s.users.map((u) => [u.id, u]));
+  congsByName = new Map((s.congregations || []).map((c) => [c.name, c]));
   teams = new Map();
   for (const b of s.bookings) {
     const k = teamKey(b.locationId, b.date, b.slot);
@@ -165,6 +167,7 @@ export const store = {
   submitApplication: (data) => change('submitApplication', { data }),
   setStatus: (userId, status) => change('setStatus', { userId, status }),
   isManager: rules.isManager,
+  roleLabel: rules.roleLabel,
   canManage: rules.canManage,
   canSeeVolunteer(me, u) { return rules.canSeeVolunteer(me, u, snap.locations); },
 
@@ -206,8 +209,19 @@ export const store = {
   declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),
   saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
 
-  // Each congregation's number and jwpub.org e-mail; the server sends them to coordinators only.
-  congregationContacts() { return snap.congregationContacts || {}; },
+  // ---------- Congregations ----------
+  // Sorted by circuit section. Coordinators also get each one's number and jwpub.org e-mail.
+  congregations({ includeInactive = false } = {}) {
+    return (snap.congregations || []).filter((c) => includeInactive || c.active !== false);
+  },
+  congregation: (name) => congsByName.get(name),
+  // e.g. "South Maimpis - San Fernando City - PM-03"; a name not on the list is shown as it is.
+  congregationLabel: (name, opts) => (congsByName.has(name) ? rules.congregationLabel(congsByName.get(name), opts) : name || ''),
+  sections() { return [...new Set(this.congregations({ includeInactive: true }).map((c) => c.section))]; },
+  saveCongregation: (congregation) => change('saveCongregation', { congregation }),
+  removeCongregation: (congregationId) => change('removeCongregation', { congregationId }),
+  // Which location a congregation belongs to (its people's home location), if any.
+  locationOf(name) { return snap.locations.find((l) => (l.congregations || []).includes(name)) || null; },
 
   // ---------- Notifications ----------
   notifications() { return snap.notifications; },

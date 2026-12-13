@@ -2,7 +2,6 @@
 import { html, timeAgo, toast, confirmDialog, download, todayISO } from '../utils.js';
 import { store } from '../store.js';
 import { refresh, navigate } from '../router.js';
-import { CONGREGATIONS } from '../shared/congregations.js';
 
 export function notificationsView(root) {
   const me = store.current();
@@ -35,7 +34,7 @@ export function directoryView(root) {
             const people = l.contacts?.length ? l.contacts : l.keyPersons.map((name) => ({ name, mobile: '' }));
             return html`<tr>
               <td><a href="#/schedule?loc=${l.id}"><strong>${l.name}</strong></a></td>
-              <td>${people.map((p) => html`<div>${p.name}</div>`)}</td>
+              <td>${people.map((p) => html`<div>${p.name}${p.title === 'assistant' ? html` <small class="muted">(Assistant)</small>` : ''}</div>`)}</td>
               <td>${people.map((p) => html`<div>${p.mobile ? html`<a href="tel:${p.mobile.replace(/\s/g, '')}">${p.mobile}</a>` : '—'}</div>`)}</td>
             </tr>`;
           })}</tbody>
@@ -63,20 +62,6 @@ export function settingsView(root) {
         </div>
         <div class="actions"><button class="btn btn-primary">Save rules</button></div>
       </form>
-    </section>
-    <section class="card">
-      <h2>Congregations</h2>
-      <p class="muted">The official list, by circuit section. Numbers and e-mail addresses are for coordinators only, for writing from your jwpub.org account.</p>
-      <div class="table-scroll">
-        <table class="data-table cong-table">
-          <thead><tr><th>Section</th><th>Congregation</th><th>City</th><th class="num">Number</th><th>E-mail</th></tr></thead>
-          <tbody>${CONGREGATIONS.map((c) => {
-            const k = store.congregationContacts()[c.name] || {};
-            return html`<tr><td>${c.section}</td><td>${c.name.replace(/\s+-\s+.*$/, '')}</td><td>${c.city}</td>
-              <td class="num">${k.number || '—'}</td><td>${k.email ? html`<a href="mailto:${k.email}">${k.email}</a>` : '—'}</td></tr>`;
-          })}</tbody>
-        </table>
-      </div>
     </section>
     ${store.demo ? html`<section class="card">
       <h2>Demo data</h2>

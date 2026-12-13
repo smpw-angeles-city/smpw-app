@@ -2,7 +2,9 @@
 //
 //   pk            sk                              holds
 //   CONFIG        settings                        booking rules
-//   CONFIG        congregationContacts            each congregation's number and e-mail, for coordinators
+//   CONFIG        congregationContacts            numbers and e-mails from before congregations were stored; read
+//                                                 once, when the CONG partition is first filled
+//   CONG          <congregationId>                a congregation, with its number and e-mail
 //   LOC           <locationId>                    a location, including its closed dates
 //   USER          <userId>                        a person
 //   EMAIL         <e-mail>                        userId: makes an address unique and is how sign-in finds the person
@@ -61,6 +63,10 @@ export function createDynamoRepo({ tableName: TableName, client }) {
     async putSettings(s) { await put('CONFIG', 'settings', s); },
     getCongregationContacts: () => get('CONFIG', 'congregationContacts'),
     async putCongregationContacts(c) { await put('CONFIG', 'congregationContacts', c); },
+
+    listCongregations: () => partition('CONG'),
+    async putCongregation(c) { await put('CONG', c.id, c); },
+    async deleteCongregation(id) { await send(DeleteCommand, { Key: { pk: 'CONG', sk: id } }); },
 
     listLocations: () => partition('LOC'),
     getLocation: (id) => (id ? get('LOC', id) : null),

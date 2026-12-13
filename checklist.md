@@ -1,6 +1,6 @@
 # SMPW checklist
 
-Last updated 2026-12-11.
+Last updated 2026-12-13.
 
 ## Open
 
@@ -18,6 +18,7 @@ Last updated 2026-12-11.
 | A11 | Version 1.3.0: share buttons open the phone's share menu (Messenger, Viber, SMS) instead of WhatsApp; phone app layout phase 1 (bottom tab bar with More sheet, pop-ups as bottom sheets with buttons pinned at the bottom, folded form sections, 16px form text so iOS does not zoom, no zoom in the app). Live 2026-12-13: site and API deployed (API adds the iOS notification sound), TestFlight build 6, testers' APK https://smpw.zealient.dev/app/smpw-scheduler-1.3.0.apk. Next: test on iPhone and Android, check Volunteers > App shows 1.3.0 | Live |
 | A12 | Phone layout phase 2: tables as cards (Volunteers, Directory, Reports), filters under one Filters button, collapsible dashboard lists, location cards and report sections, Schedule one day at a time | Open, after testing 1.3.0 |
 | A13 | Version 1.3.1: e-mail links open the app instead of the browser. E-mails link to https://smpw.zealient.dev/open?to=<route>; iOS Universal Links (Team ID YDPPUZB2SP, Associated Domains), Android App Links (debug-key fingerprint in links/assetlinks.json; add the Play signing key for a store release), fallback page /open with an smpw:// "Open the app" button. Tested on the Android emulator with smpw:// (app closed and open). Live 2026-12-13: site, API and link files deployed (Google and Apple read them), testers' APK https://smpw.zealient.dev/app/smpw-scheduler-1.3.1.apk, TestFlight build 7. Next: tap an e-mail link on an iPhone and an Android phone with 1.3.1 | Live |
+| A14 | Version 1.4.0 (asked by Andre): roles Circuit Overseer (CO) and Coordinator Assistant (coordinator access) and Location Keyman Assistant (Location Keyman access), stored as a title next to the role; Congregations page for coordinators (add, edit, rename, hide from sign-up, remove when empty, set the location; number and e-mail moved there from Settings). The live congregation list fills itself from the starting list and the stored numbers on first use. Saving a location now moves its volunteers to their new home location. Live 2026-12-13: site and API deployed, testers' APK https://smpw.zealient.dev/app/smpw-scheduler-1.4.0.apk, TestFlight build started. Next: Andre sets the CO and assistants in Volunteers, checks Congregations | Live |
 
 ## Done
 

@@ -392,24 +392,80 @@ for (const [name, makeRepo] of backends) {
     assert.match(mails.at(-1).text, /^Reminder: .*Please confirm it in My Shifts\.$/);
   });
 
-  test(`${name}: congregations come from the official list`, async () => {
+  test(`${name}: congregations come from the stored list`, async () => {
     const { svc, as, repo } = await world(makeRepo);
+    // Numbers and e-mails stored before congregations had records are carried over when the list is first filled.
+    await repo.putCongregationContacts({ [BAYAN]: { number: '12345', email: 'test@example.org' } });
     const data = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', privacyConsent: true, preparation: PREP };
     assert.match((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: 'Molave' } })).error, /from the list/);
     assert.equal((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: BAYAN } })).ok, true);
     assert.match((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), congregation: 'Somewhere' } })).error, /from the list/);
 
-    // A location keeps only official names, as many as are ticked.
+    // A location keeps only known names, as many as are ticked.
     const official = (await import('../js/shared/congregations.js')).CONGREGATIONS.map((c) => c.name);
+    assert.equal((await repo.listCongregations()).length, official.length);
     const r = await svc.saveLocation(await as('admin'), { location: { id: 'tdm', name: 'TDM', slots: [SLOT], congregations: [...official, 'Molave', BAYAN] } });
     assert.equal(r.ok, true);
     assert.equal((await repo.getLocation('tdm')).congregations.length, official.length);
+    assert.equal((await repo.getUser('dan')).homeLocationId, 'tdm', 'people follow their congregation to its new location');
 
     // Numbers and e-mails reach coordinators only.
-    await repo.putCongregationContacts({ [BAYAN]: { number: '12345', email: 'test@example.org' } });
-    assert.equal((await svc.sync(await as('admin'))).congregationContacts[BAYAN].number, '12345');
-    assert.equal((await svc.sync(await as('key'))).congregationContacts, undefined);
-    assert.equal((await svc.sync(await as('ana'))).congregationContacts, undefined);
+    const bayan = (who) => svc.sync(who).then((x) => x.congregations.find((c) => c.name === BAYAN));
+    assert.equal((await bayan(await as('admin'))).number, '12345');
+    assert.equal((await bayan(await as('key'))).number, undefined);
+    assert.equal((await bayan(await as('ana'))).email, undefined);
+    assert.equal((await bayan({ actor: null, email: 'x@example.com' })).number, undefined);
+  });
+
+  test(`${name}: coordinators add, rename and remove congregations`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const cong = { name: 'Riverside - Angeles City PAM', city: 'Angeles City (PAM-PHL)', section: 'pm-01', number: '999', email: 'R@example.org' };
+    assert.match((await svc.saveCongregation(await as('key'), { congregation: cong })).error, /permission/);
+    assert.match((await svc.saveCongregation(await as('admin'), { congregation: { ...cong, name: MOLAVE.toUpperCase() } })).error, /already exists/);
+    const added = await svc.saveCongregation(await as('admin'), { congregation: { ...cong, locationId: 'cpm' } });
+    assert.equal(added.ok, true);
+    assert.deepEqual([added.congregation.section, added.congregation.email], ['PM-01', 'r@example.org']);
+    assert.ok((await repo.getLocation('cpm')).congregations.includes(cong.name));
+
+    // A volunteer joins it, then it is renamed and moved to another location: they follow.
+    const ana = await repo.getUser('ana');
+    assert.equal((await svc.saveUser(await as('admin'), { user: { ...ana, congregation: cong.name } })).user.homeLocationId, 'cpm');
+    const renamed = { ...added.congregation, name: 'Riverside East - Angeles City PAM', locationId: 'tdm' };
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: renamed })).ok, true);
+    assert.deepEqual([(await repo.getUser('ana')).congregation, (await repo.getUser('ana')).homeLocationId], [renamed.name, 'tdm']);
+    assert.ok(!(await repo.getLocation('cpm')).congregations.some((c) => c.startsWith('Riverside')));
+    assert.ok((await repo.getLocation('tdm')).congregations.includes(renamed.name));
+
+    // Hidden from sign-up: kept by its members, not newly chosen.
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...renamed, active: false } })).ok, true);
+    assert.equal((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), mobile: '0917 222 3333' } })).ok, true);
+    assert.match((await svc.saveUser(await as('admin'), { user: { ...(await repo.getUser('ben')), congregation: renamed.name } })).error, /not open/);
+    assert.ok(!(await svc.sync({ actor: null, email: 'x@example.com' })).congregations.some((c) => c.name === renamed.name));
+
+    // Not removed while anyone belongs to it.
+    assert.match((await svc.removeCongregation(await as('admin'), { congregationId: added.congregation.id })).error, /1 person belongs/);
+    assert.equal((await svc.saveUser(await as('admin'), { user: { ...(await repo.getUser('ana')), congregation: MOLAVE } })).ok, true);
+    assert.match((await svc.removeCongregation(await as('key'), { congregationId: added.congregation.id })).error, /permission/);
+    assert.equal((await svc.removeCongregation(await as('admin'), { congregationId: added.congregation.id })).ok, true);
+    assert.ok(!(await repo.listCongregations()).some((c) => c.id === added.congregation.id));
+    assert.ok(!(await repo.getLocation('tdm')).congregations.includes(renamed.name));
+  });
+
+  test(`${name}: titles give the access of their role`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const set = async (id, role, title) =>
+      (await svc.saveUser(await as('admin'), { user: { ...(await repo.getUser(id)), role, title, locationIds: role === 'keyman' ? ['tdm'] : [] } })).user;
+    assert.deepEqual([(await set('cora', 'admin', 'co')).title, (await set('ben', 'keyman', 'assistant')).title], ['co', 'assistant']);
+    assert.equal((await set('dan', 'keyman', 'co')).title, '', 'a Location Keyman cannot be CO');
+    assert.equal((await set('dan', 'volunteer', 'assistant')).title, '');
+    // The CO manages like a coordinator; the assistant schedules like a Location Keyman.
+    assert.equal((await svc.updateSettings(await as('cora'), { settings: { selfBooking: false } })).ok, true);
+    assert.equal((await svc.book(await as('ben'), { locationId: 'tdm', date: NEXT, slot: SLOT, userId: 'ana' })).ok, true);
+    // Nobody changes their own title.
+    assert.equal((await svc.saveUser(await as('ben'), { user: { ...(await repo.getUser('ben')), title: '' } })).user.title, 'assistant');
+    // Everyone sees the assistant in the directory.
+    const tdm = (await svc.sync(await as('ana'))).locations.find((l) => l.id === 'tdm');
+    assert.deepEqual(tdm.contacts.map((c) => c.title || ''), ['', 'assistant']);
   });
 
   test(`${name}: On-site Training and SMPW Orientation answers`, async () => {

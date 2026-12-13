@@ -5,7 +5,6 @@ import { store } from '../store.js';
 import { refresh, navigate } from '../router.js';
 import { openShift, availableFor } from './shift.js';
 import { needsAvailability, minorTag, approveAllowed } from './forms.js';
-import { congregationLabel } from '../shared/rules.js';
 import { needsTrainingAnswer, openTrainingPrompt } from './training.js';
 import { PREPARATION } from '../shared/rules.js';
 
@@ -172,7 +171,7 @@ function managerDashboard(me) {
       <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
       <ul class="simple-list">
         ${pending.map((u) => html`<li>
-          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${congregationLabel(u.congregation)} · ${u.mobile || u.email}</small></span>
+          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${store.congregationLabel(u.congregation)} · ${u.mobile || u.email}</small></span>
           <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
         </li>`)}
       </ul>
