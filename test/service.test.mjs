@@ -590,10 +590,11 @@ for (const [name, makeRepo] of backends) {
   });
 }
 
-test('e-mail content is escaped and links into the site', () => {
+test('e-mail content is escaped and links into the app', () => {
   const m = renderMail({ subject: 'New shift: <TDM>', text: 'Bring "water" & a hat.', link: 'my-shifts' }, 'https://smpw.zealient.dev/');
-  assert.match(m.text, /Open SMPW Scheduler: https:\/\/smpw\.zealient\.dev\/#\/my-shifts/);
+  assert.match(m.text, /Open in the SMPW app: https:\/\/smpw\.zealient\.dev\/open\?to=my-shifts/);
   assert.match(m.html, /New shift: &lt;TDM&gt;/);
   assert.match(m.html, /Bring &quot;water&quot; &amp; a hat\./);
-  assert.match(m.html, /href="https:\/\/smpw\.zealient\.dev\/#\/my-shifts"/);
+  assert.match(m.html, /href="https:\/\/smpw\.zealient\.dev\/open\?to=my-shifts"/);
+  assert.match(renderMail({ subject: 's', text: 't', link: 'volunteers?status=pending' }, 'https://x').text, /\/open\?to=volunteers%3Fstatus%3Dpending/);
 });

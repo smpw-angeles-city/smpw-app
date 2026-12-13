@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.zealient.smpw",
+      "sha256_cert_fingerprints": [
+        "BE:0C:EC:51:83:32:45:98:D4:2E:44:25:45:93:35:D5:29:E9:E7:02:34:A6:3E:5F:07:B0:11:A0:09:08:05:93"
+      ]
+    }
+  }
+]

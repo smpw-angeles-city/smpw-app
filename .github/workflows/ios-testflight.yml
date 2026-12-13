@@ -117,12 +117,13 @@ jobs:
               -authenticationKeyID "$ASC_KEY_ID" \
               -authenticationKeyIssuerID "$ASC_ISSUER_ID"
           }
-          # First sign to a local .ipa and check push is allowed, so a build without it is never uploaded.
+          # First sign to a local .ipa and check push and e-mail links are allowed, so a build without them is never uploaded.
           export_with export
           mkdir "$RUNNER_TEMP/ipa" && unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
           codesign -d --entitlements - --xml "$RUNNER_TEMP"/ipa/Payload/*.app > "$RUNNER_TEMP/entitlements.plist"
           plutil -p "$RUNNER_TEMP/entitlements.plist"
           grep -q "<key>aps-environment</key>" "$RUNNER_TEMP/entitlements.plist" || { echo "The signed app has no push entitlement (aps-environment)"; exit 1; }
+          grep -q "applinks:smpw.zealient.dev" "$RUNNER_TEMP/entitlements.plist" || { echo "The signed app cannot open e-mail links: no applinks:smpw.zealient.dev (tick Associated Domains on the App ID)"; exit 1; }
           export_with upload
 
       - name: Remove the API key

@@ -2,6 +2,7 @@ import { html, raw, initials, toISO, fromISO, startOfWeek, openModal } from './u
 import { store, platform } from './store.js';
 import { needsTrainingAnswer, openTrainingPrompt } from './views/training.js';
 import { startPush } from './push.js';
+import { startLinks } from './links.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView, applyView } from './views/login.js';
 import { dashboardView } from './views/dashboard.js';
@@ -213,4 +214,5 @@ window.addEventListener('storage', (e) => {
 await store.init();
 startRouter(render);
 startPush();
+startLinks();
 export { refresh };

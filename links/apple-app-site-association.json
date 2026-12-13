@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["YDPPUZB2SP.dev.zealient.smpw"],
+        "components": [{ "/": "/open", "comment": "Links in notification e-mails open the app" }],
+        "appID": "YDPPUZB2SP.dev.zealient.smpw",
+        "paths": ["/open"]
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open in the SMPW app</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpeg">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #13233b;
+      background: radial-gradient(circle at 30% 20%, #1e88e5, #0b4fa3 55%, #082f6b); }
+    main { background: #fff; border-radius: 16px; padding: 28px 24px; max-width: 380px; width: 100%; text-align: center; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+    img { width: 120px; height: 120px; border-radius: 50%; }
+    h1 { font-size: 1.3rem; margin: 12px 0 6px; }
+    p { margin: 0 0 18px; color: #5b6b82; }
+    .btn { display: block; padding: 14px; border-radius: 10px; background: #1565c0; color: #fff; font-weight: 600; text-decoration: none; }
+    .small { font-size: .9rem; margin: 18px 0 0; }
+    .small a { color: #1565c0; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/assets/logo.jpeg" alt="SMPW Angeles City">
+    <h1>Open in the SMPW app</h1>
+    <div id="phone">
+      <p>This link opens the SMPW Angeles City app.</p>
+      <a class="btn" id="open-app" href="smpw://open">Open the app</a>
+      <p class="small">No app yet? Ask your Location Keyman or coordinator for the install link.</p>
+    </div>
+    <div id="computer" hidden>
+      <p>This link is meant for the SMPW Angeles City app on your phone.</p>
+      <a class="btn" id="open-site" href="/">Continue on the website</a>
+    </div>
+  </main>
+  <script>
+    // The screen to open, e.g. "my-shifts" or "volunteers?status=pending"; anything else opens the home screen.
+    var to = new URLSearchParams(location.search).get('to') || '';
+    if (!/^[a-z-]+(\?[\w=&%.-]*)?$/.test(to)) to = '';
+    document.getElementById('open-app').href = 'smpw://open?to=' + encodeURIComponent(to);
+    document.getElementById('open-site').href = '/#/' + to;
+    if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) {
+      document.getElementById('phone').hidden = true;
+      document.getElementById('computer').hidden = false;
+    }
+  </script>
+</body>
+</html>

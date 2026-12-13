@@ -15,12 +15,13 @@
     "@aws-sdk/client-dynamodb": "^3.700.0",
     "@aws-sdk/client-sesv2": "^3.1186.0",
     "@aws-sdk/lib-dynamodb": "^3.700.0",
-    "@capacitor/cli": "^9.0.0",
+    "@capacitor/cli": "^9.1.1",
     "esbuild": "^0.24.0"
   },
   "dependencies": {
-    "@capacitor/android": "^9.0.0",
-    "@capacitor/core": "^9.0.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
     "@capacitor/ios": "^9.1.1",
     "@capacitor/push-notifications": "^9.0.2",
     "@capacitor/share": "^9.0.2"
