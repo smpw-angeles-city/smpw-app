@@ -53,8 +53,9 @@ function signInPanel() {
         <div class="actions"><button class="btn btn-primary btn-lg">Send code</button></div>
       </form>
       <form class="form" id="code-form" novalidate hidden>
-        <p>We sent a code to <strong id="sent-to"></strong>. It can take a minute to arrive; check your spam folder too.</p>
-        <label>Sign-in code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+        <p id="code-note">We sent a code to <strong id="sent-to"></strong>. It can take a minute to arrive; check your spam folder too.</p>
+        <p id="password-note" hidden>This account signs in with a password.</p>
+        <label><span id="code-label">Sign-in code</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
         <div class="actions">
           <button type="button" class="btn" id="change-email">Use a different e-mail</button>
           <button class="btn btn-primary btn-lg">Sign in</button>
@@ -86,15 +87,29 @@ function bindSignIn(root) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) return fail('Please enter a valid e-mail address.');
     busy(emailForm.querySelector('button'), async () => {
       try {
-        await store.startSignIn(address);
+        const method = await store.startSignIn(address);
         fail('');
         root.querySelector('#sent-to').textContent = address;
+        usePassword(method === 'password');
         step(true);
       } catch (err) {
         fail(err.message);
       }
     });
   });
+  // The App Store review account enters a password in the same field instead of a code.
+  const usePassword = (on) => {
+    const input = codeForm.elements.code;
+    input.value = '';
+    root.querySelector('#code-note').hidden = on;
+    root.querySelector('#password-note').hidden = !on;
+    root.querySelector('#code-label').textContent = on ? 'Password' : 'Sign-in code';
+    input.type = on ? 'password' : 'text';
+    input.inputMode = on ? 'text' : 'numeric';
+    input.autocomplete = on ? 'current-password' : 'one-time-code';
+    if (on) input.removeAttribute('maxlength');
+    else input.maxLength = 8;
+  };
   root.querySelector('#change-email').addEventListener('click', () => {
     fail('');
     step(false);
@@ -102,7 +117,7 @@ function bindSignIn(root) {
   codeForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const code = codeForm.elements.code.value.trim();
-    if (!code) return fail('Enter the code from the e-mail.');
+    if (!code) return fail(codeForm.elements.code.type === 'password' ? 'Enter the password.' : 'Enter the code from the e-mail.');
     busy(codeForm.querySelector('button.btn-primary'), async () => {
       try {
         const r = await store.confirmSignIn(code);

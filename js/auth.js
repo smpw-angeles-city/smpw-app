@@ -16,6 +16,11 @@ function save(s) {
   } catch { /* storage unavailable: signed in for this page only */ }
 }
 
+// Accounts that sign in with a password instead of an e-mailed code: only the account Apple's reviewers
+// use for TestFlight and App Store review, who cannot read our mailbox. The password is set on the
+// Cognito user by hand (admin-set-user-password); nobody else has one.
+const PASSWORD_ACCOUNTS = ['appreview@zealient.dev'];
+
 let session = load(); // { email, idToken, refreshToken, exp }
 let pending = null; // { email, kind: 'signup' | 'signin', session }
 
@@ -77,12 +82,17 @@ async function beginSignIn(email) {
 export const signedIn = () => !!session;
 export const email = () => session?.email || '';
 
-// Sends a code to the address, creating the sign-in identity on first use.
+// Sends a code to the address, creating the sign-in identity on first use. Returns 'password' when this
+// address signs in with a password instead, and nothing is sent.
 export async function start(address) {
   const addr = String(address || '').trim().toLowerCase();
   if (dev) {
     pending = { email: addr, kind: 'dev' };
-    return;
+    return 'code';
+  }
+  if (PASSWORD_ACCOUNTS.includes(addr)) {
+    pending = { email: addr, kind: 'password' };
+    return 'password';
   }
   try {
     const r = await cognito('SignUp', { Username: addr, UserAttributes: [{ Name: 'email', Value: addr }] });
@@ -91,6 +101,7 @@ export async function start(address) {
     if (e.code !== 'UsernameExistsException') throw e;
     await beginSignIn(addr);
   }
+  return 'code';
 }
 
 // Returns true when signed in; false when a fresh code was sent and must be entered.
@@ -100,6 +111,17 @@ export async function confirm(code) {
   const otp = String(code || '').trim();
   if (pending.kind === 'dev') {
     save({ email: addr, idToken: '', refreshToken: '', exp: Infinity });
+  } else if (pending.kind === 'password') {
+    let r;
+    try {
+      r = await cognito('InitiateAuth', {
+        AuthFlow: 'USER_AUTH', AuthParameters: { USERNAME: addr, PREFERRED_CHALLENGE: 'PASSWORD', PASSWORD: String(code || '') },
+      });
+    } catch (e) {
+      throw e.code === 'NotAuthorizedException' ? new Error('That password is not correct.') : e;
+    }
+    if (!r.AuthenticationResult) throw new Error('Sign-in could not be completed. Please try again.');
+    accept(addr, r.AuthenticationResult);
   } else if (pending.kind === 'signup') {
     const c = await cognito('ConfirmSignUp', { Username: addr, ConfirmationCode: otp, ...(pending.session ? { Session: pending.session } : {}) });
     const r = c.Session ? await cognito('InitiateAuth', { AuthFlow: 'USER_AUTH', AuthParameters: { USERNAME: addr }, Session: c.Session }) : {};
