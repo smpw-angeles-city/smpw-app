@@ -10,6 +10,7 @@ The site serves these files; Terraform in `zealient.infra.aws/terraform/accounts
 | File | Served at |
 | --- | --- |
 | `open.html` | `/open` |
+| `privacy.html` | `/privacy` (the privacy notice; App Store Connect links to it) |
 | `apple-app-site-association.json` | `/.well-known/apple-app-site-association` |
 | `assetlinks.json` | `/.well-known/assetlinks.json` |
 
