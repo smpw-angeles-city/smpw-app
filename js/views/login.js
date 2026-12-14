@@ -24,9 +24,13 @@ function demoPanel() {
   return html`
     <div class="auth-panel card">
       <div class="notice">
-        <strong>Concept demo.</strong> Pick any profile below to see the app from that person's point of view.
-        All data is sample data stored only in this browser, and every person shown is fictional.
+        ${store.reviewDemo ? html`<strong>App Review demo.</strong> Real volunteers sign in with a code e-mailed to them. For review, pick
+          any profile below to see the app from that person's point of view: a coordinator or Circuit Overseer sees every feature.
+          All data is sample data stored only on this device, and every person shown is fictional.`
+        : html`<strong>Concept demo.</strong> Pick any profile below to see the app from that person's point of view.
+          All data is sample data stored only in this browser, and every person shown is fictional.`}
       </div>
+      ${store.reviewDemo ? html`<button class="btn btn-block" id="leave-review">Leave the demo</button>` : ''}
       <h3>Coordinators</h3>
       <div class="profile-list">${admins.map(profileButton)}</div>
       <h3>Location Keymen</h3>
@@ -151,6 +155,7 @@ export function loginView(root) {
   </div>`);
 
   if (!store.demo) return bindSignIn(root);
+  root.querySelector('#leave-review')?.addEventListener('click', () => store.endReviewDemo());
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-login]');
     if (!b) return;

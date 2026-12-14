@@ -61,7 +61,8 @@ const allowed = (me, key) => {
 function shell(me, active) {
   const unread = store.unreadCount();
   const nav = Object.entries(ROUTES).filter(([k]) => allowed(me, k));
-  const banner = store.demo ? 'Concept preview · sample data saved only in this browser'
+  const banner = store.reviewDemo ? 'App Review demo · sample data, every person is fictional'
+    : store.demo ? 'Concept preview · sample data saved only in this browser'
     : store.devAuth ? 'Local development · test data, no real sign-in' : '';
   return html`
   <div class="app-shell">

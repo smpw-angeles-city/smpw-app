@@ -8,7 +8,9 @@ import * as rules from './shared/rules.js';
 import { addDaysISO } from './shared/dates.js';
 import { VERSION } from './version.js';
 
-const demo = config.mode !== 'api';
+// The demo: the public concept site, or the App Store review account in the live site and apps.
+const reviewDemo = config.mode === 'api' && auth.reviewDemo();
+const demo = config.mode !== 'api' || reviewDemo;
 const listeners = new Set();
 const EMPTY = { me: null, email: '', settings: {}, locations: [], congregations: [], users: [], bookings: [], notifications: [], bookingsFrom: '9999-12-31' };
 const OFFLINE = { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
@@ -100,6 +102,13 @@ export const store = {
   demo,
   version: VERSION,
   devAuth: !demo && config.auth === 'dev',
+  reviewDemo,
+  // Leaves the review demo for the real sign-in page.
+  endReviewDemo() {
+    auth.endReviewDemo();
+    location.hash = '#/login';
+    location.reload();
+  },
 
   async init() {
     backend = demo ? (await import('./demo-backend.js')).demoBackend : apiBackend;
@@ -124,6 +133,12 @@ export const store = {
   startSignIn: (address) => auth.start(address),
   async confirmSignIn(code) {
     if (!(await auth.confirm(code))) return { ok: false, resent: true };
+    if (auth.reviewDemo()) {
+      // The review account: start again in the demo, at its profile picker.
+      location.hash = '#/login';
+      location.reload();
+      return new Promise(() => {});
+    }
     return pull();
   },
   // Set by push.js in the phone app: withdraws this phone's push token while still signed in.

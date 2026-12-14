@@ -18,8 +18,18 @@ function save(s) {
 
 // Accounts that sign in with a password instead of an e-mailed code: only the account Apple's reviewers
 // use for TestFlight and App Store review, who cannot read our mailbox. The password is set on the
-// Cognito user by hand (admin-set-user-password); nobody else has one.
+// Cognito user by hand (admin-set-user-password); nobody else has one. Signing in with it opens the
+// sample-data demo instead of the live data, so reviewers can try every role without seeing real
+// volunteers or messaging them; it never gets a live session.
 const PASSWORD_ACCOUNTS = ['appreview@zealient.dev'];
+const REVIEW_KEY = 'smpw-app-review-demo';
+export const reviewDemo = () => {
+  try { return localStorage.getItem(REVIEW_KEY) === '1'; } catch { return false; }
+};
+export function endReviewDemo() {
+  try { localStorage.removeItem(REVIEW_KEY); } catch { /* nothing stored */ }
+  signOut();
+}
 
 let session = load(); // { email, idToken, refreshToken, exp }
 let pending = null; // { email, kind: 'signup' | 'signin', session }
@@ -121,7 +131,7 @@ export async function confirm(code) {
       throw e.code === 'NotAuthorizedException' ? new Error('That password is not correct.') : e;
     }
     if (!r.AuthenticationResult) throw new Error('Sign-in could not be completed. Please try again.');
-    accept(addr, r.AuthenticationResult);
+    localStorage.setItem(REVIEW_KEY, '1'); // the password was right: open the demo, keep no live session
   } else if (pending.kind === 'signup') {
     const c = await cognito('ConfirmSignUp', { Username: addr, ConfirmationCode: otp, ...(pending.session ? { Session: pending.session } : {}) });
     const r = c.Session ? await cognito('InitiateAuth', { AuthFlow: 'USER_AUTH', AuthParameters: { USERNAME: addr }, Session: c.Session }) : {};
