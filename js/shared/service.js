@@ -472,11 +472,19 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         keyPersons: list(input.keyPersons), congregations: [...new Set((Array.isArray(input.congregations) ? input.congregations : []).filter((c) => known.has(c)))], openToAll: !!input.openToAll,
         special: !!input.special,
       };
+      // A weekday with shifts can have its own time slots; a day that matches the usual ones is not stored.
+      if (input.daySlots && typeof input.daySlots === 'object') {
+        rec.daySlots = {};
+        for (const d of rec.days) {
+          const own = [...new Set(list(input.daySlots[d]))].sort();
+          if (own.length && own.join() !== slots.join()) rec.daySlots[d] = own;
+        }
+      }
       rec.events = existing?.events || [];
       if (admin && 'active' in input) rec.active = !!input.active;
       if (!rec.name) return fail('Enter a name.');
       if (!slots.length) return fail('Add at least one time slot.');
-      const bad = slots.filter((s) => !isValidSlot(s));
+      const bad = [...slots, ...Object.values(rec.daySlots || {}).flat()].filter((s) => !isValidSlot(s));
       if (bad.length) return fail(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
       if (rec.minPerShift > rec.capacity) return fail('Minimum cannot be more than the maximum.');
       await repo.putLocation(rec);

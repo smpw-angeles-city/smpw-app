@@ -244,6 +244,26 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.sync(await as('ana'))).locations.some((l) => l.id === 'tdm'), false, 'inactive locations are hidden from volunteers');
   });
 
+  test(`${name}: a weekday can have its own time slots`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const loc = await repo.getLocation('cpm');
+    const [day, other] = [dayOfWeek(NEXT), dayOfWeek(addDaysISO(NEXT, 1))];
+    const own = '06:00-12:00';
+    assert.match((await svc.saveLocation(await as('admin'), { location: { ...loc, daySlots: { [day]: ['6am-12pm'] } } })).error, /Invalid time slot: 6am-12pm/);
+    const saved = await svc.saveLocation(await as('admin'), { location: { ...loc, daySlots: { [day]: [own], [other]: [...loc.slots] } } });
+    assert.deepEqual(saved.location.daySlots, { [day]: [own] }, 'a day that matches the usual slots is not stored');
+    const cy = await as('dan');
+    assert.equal((await svc.book(cy, { locationId: 'cpm', date: NEXT, slot: own, userId: 'dan' })).ok, true);
+    assert.match((await svc.book(cy, { locationId: 'cpm', date: NEXT, slot: SLOT, userId: 'dan' })).error, /does not exist on that day/);
+    assert.match((await svc.book(cy, { locationId: 'cpm', date: addDaysISO(NEXT, 1), slot: own, userId: 'dan' })).error, /does not exist on that day/);
+    assert.equal((await svc.book(cy, { locationId: 'cpm', date: addDaysISO(NEXT, 1), slot: SLOT, userId: 'dan' })).ok, true);
+    // A save that does not mention them (an older app) keeps them; unticking the day drops them.
+    const { daySlots, ...older } = saved.location;
+    assert.deepEqual((await svc.saveLocation(await as('admin'), { location: older })).location.daySlots, { [day]: [own] });
+    const without = await svc.saveLocation(await as('admin'), { location: { ...saved.location, days: saved.location.days.filter((d) => d !== day) } });
+    assert.deepEqual(without.location.daySlots, {});
+  });
+
   test(`${name}: push notifications reach registered phones`, async () => {
     const sent = [];
     const TOKEN = 'a'.repeat(40);

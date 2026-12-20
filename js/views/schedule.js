@@ -23,11 +23,14 @@ export function scheduleView(root, params) {
   const weekIso = toISO(week);
   const manage = store.canManage(me, loc.id);
   const now = new Date();
+  // One row per time slot used on any day of this week: a weekday can have its own slots.
+  const used = days.map(toISO).filter((date) => store.needsOn(loc, date)).flatMap((date) => store.slotsOn(loc, date));
+  const rows = used.length ? [...new Set(used)].sort() : loc.slots;
 
   const cell = (d, slot) => {
     const date = toISO(d);
     const need = store.needsOn(loc, date);
-    if (!need) return html`<td class="cell cell-off"><span>—</span></td>`;
+    if (!need || !store.slotsOn(loc, date).includes(slot)) return html`<td class="cell cell-off"><span>—</span></td>`;
     const closure = store.closureOn(loc.id, date);
     if (closure) return html`<td class="cell cell-closed" title="${closure.reason}"><span>Closed</span><small>${closure.reason}</small></td>`;
     const team = store.shiftTeam(loc.id, date, slot);
@@ -89,7 +92,7 @@ export function scheduleView(root, params) {
           </tr>
         </thead>
         <tbody>
-          ${loc.slots.map((slot) => html`<tr><th class="slot-col">${slotLabel(slot)}</th>${days.map((d) => cell(d, slot))}</tr>`)}
+          ${rows.map((slot) => html`<tr><th class="slot-col">${slotLabel(slot)}</th>${days.map((d) => cell(d, slot))}</tr>`)}
         </tbody>
       </table>
     </div>

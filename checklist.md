@@ -23,6 +23,7 @@ Last updated 2026-12-13.
 | A16 | No self sign-up: the first screen is sign-in for volunteers a coordinator or Location Keyman has already added (Volunteers > Add volunteer). An e-mail address nobody has added sees "Not added yet" after entering its code; the sign-up form and its API action are removed; a newly added volunteer is e-mailed that they can sign in. Needs a site and API deploy and new app builds | Not released |
 | A17 | Add/Edit location: a search box above the congregation ticks (name, city or section), with a count of how many are selected; it stays in view while the list scrolls. Ticks on congregations hidden by the search are kept | Not released |
 | A18 | Shift Keyman removed: no "Make Shift Keyman" button or tag, no line in the shared team message; its API action is gone. Reports on a duty are read by the writer, the Location Keyman and the coordinators; teammates see each other's first name and last initial only. Marks already stored on old shifts are ignored | Not released |
+| A19 | A location's weekday can have its own time slots (Add/Edit location > "Different times on particular days", e.g. Monday 6am-12pm, Tuesday 1pm-5pm); a day left empty uses the usual slots. Times can be typed as 6am-12pm or 06:00-12:00. The schedule, dashboard, booking rules and the location card follow each day's slots. Shifts already booked in a time that a day no longer has are not cancelled (same as when the usual slots are edited): decide whether to cancel and notify | Not released |
 
 ## Done
 

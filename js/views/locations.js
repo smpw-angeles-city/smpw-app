@@ -1,4 +1,4 @@
-import { html, openModal, toast, confirmDialog, busy, fmtDate, slotLabel, isValidSlot, todayISO, DAY_SHORT, WEEK_ORDER } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, fmtDate, slotLabel, isValidSlot, todayISO, pad, DAY_SHORT, DAY_NAMES, WEEK_ORDER } from '../utils.js';
 import { store } from '../store.js';
 import { refresh } from '../router.js';
 
@@ -24,6 +24,22 @@ function congregationPicker(chosen) {
     </div>`;
 }
 
+// A time slot as typed, in the stored form: "6am-12pm", "1 pm to 5 pm", "7:30-9" and "0700-0900" all
+// become HH:MM-HH:MM. Anything else is returned as typed, so the error message can show it.
+function readSlot(typed) {
+  const s = typed.toLowerCase().replace(/\s/g, '').replace(/[–—]|to/g, '-');
+  const m = s.match(/^(\d{1,2})(?::?(\d{2}))?(am|pm)?-(\d{1,2})(?::?(\d{2}))?(am|pm)?$/);
+  if (!m) return s;
+  const time = (hour, min, half) => {
+    let h = Number(hour);
+    if (half === 'pm' && h < 12) h += 12;
+    if (half === 'am' && h === 12) h = 0;
+    return `${pad(h)}:${min || '00'}`;
+  };
+  return `${time(m[1], m[2], m[3])}-${time(m[4], m[5], m[6])}`;
+}
+const readSlots = (typed) => [...new Set(String(typed || '').split(/[\n,]/).map((s) => s.trim()).filter(Boolean).map(readSlot))].sort();
+
 function editLocation(loc, me) {
   const isNew = !loc;
   const l = loc || { name: '', days: [1, 2, 3, 4, 5, 6], slots: ['07:00-09:00', '09:00-11:00', '14:00-16:00', '16:00-18:00'], capacity: 3, minPerShift: 2, keyPersons: [], congregations: [], active: true };
@@ -40,8 +56,16 @@ function editLocation(loc, me) {
           ${WEEK_ORDER.map((d) => html`<label class="inline"><input type="checkbox" name="days" value="${d}" ${l.days.includes(d) ? 'checked' : ''}> ${DAY_SHORT[d]}</label>`)}
         </div>
       </div>
-      <label>Time slots (one per line, 24-hour HH:MM-HH:MM)
+      <label>Time slots (one per line, e.g. 07:00-09:00 or 7am-9am)
         <textarea name="slots" rows="5">${l.slots.join('\n')}</textarea></label>
+      <details class="day-slots" ${Object.keys(l.daySlots || {}).length ? 'open' : ''}>
+        <summary>Different times on particular days</summary>
+        <p class="hint">Fill in only the days whose times differ from the time slots above, one per line (e.g. 6am-12pm). A day left empty uses the time slots above.</p>
+        <div class="day-slots-grid">
+          ${WEEK_ORDER.map((d) => html`<label>${DAY_NAMES[d]}
+            <textarea name="daySlots_${d}" rows="2" placeholder="Same as above">${(l.daySlots?.[d] || []).join('\n')}</textarea></label>`)}
+        </div>
+      </details>
       <div class="grid-2">
         <label>Publishers per shift (maximum)<input name="capacity" type="number" min="1" max="10" value="${l.capacity}"></label>
         <label>Minimum to staff a cart<input name="minPerShift" type="number" min="1" max="10" value="${l.minPerShift}"></label>
@@ -123,14 +147,21 @@ function editLocation(loc, me) {
     const form = modal.el.querySelector('#loc-form');
     const fd = new FormData(form);
     const lines = (k) => String(fd.get(k) || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const slots = lines('slots').map((s) => s.replace(/\s/g, '').replace(/[–—]/g, '-')).sort();
+    const slots = readSlots(fd.get('slots'));
+    const days = fd.getAll('days').map(Number);
+    const daySlots = {};
+    for (const d of WEEK_ORDER) {
+      const own = readSlots(fd.get(`daySlots_${d}`));
+      if (own.length) daySlots[d] = own;
+    }
     const data = {
       id: l.id,
       name: String(fd.get('name')).trim(),
       address: String(fd.get('address')).trim(),
       notes: String(fd.get('notes')).trim(),
-      days: fd.getAll('days').map(Number),
+      days,
       slots,
+      daySlots,
       capacity: Number(fd.get('capacity')) || 1,
       minPerShift: Number(fd.get('minPerShift')) || 1,
       keyPersons: lines('keyPersons'),
@@ -141,7 +172,9 @@ function editLocation(loc, me) {
     };
     const errors = [];
     if (!data.name) errors.push('Enter a name.');
-    const bad = slots.filter((s) => !isValidSlot(s));
+    const bad = [...slots, ...Object.values(daySlots).flat()].filter((s) => !isValidSlot(s));
+    const unticked = Object.keys(daySlots).map(Number).filter((d) => !days.includes(d));
+    if (unticked.length && !data.special) errors.push(`${unticked.map((d) => DAY_NAMES[d]).join(' and ')} has its own times but is not ticked under "Days with shifts". Tick it, or clear its times.`);
     if (bad.length) errors.push(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
     if (!slots.length) errors.push('Add at least one time slot.');
     if (data.minPerShift > data.capacity) errors.push('Minimum cannot be more than the maximum.');
@@ -183,7 +216,9 @@ export function locationsView(root) {
         <dl class="facts">
           <dt>Location Keyman${l.keyPersons.length > 1 ? 's' : ''}</dt><dd>${l.keyPersons.join(', ') || '—'}</dd>
           <dt>Days</dt><dd>${l.special ? 'Only on the event dates below' : WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => DAY_SHORT[d]).join(', ') || '—'}</dd>
-          <dt>Time slots</dt><dd>${l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
+          <dt>Time slots</dt><dd>${!l.special && Object.keys(l.daySlots || {}).length
+            ? WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => html`<div class="day-times"><strong>${DAY_SHORT[d]}</strong> ${(l.daySlots[d] || l.slots).map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</div>`)
+            : l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
           <dt>Per shift</dt><dd>${l.special ? 'Set for each event date' : `${l.minPerShift}–${l.capacity} publishers`}</dd>
           <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.map((c) => store.congregationLabel(c, { section: false })).join(', ')}`}</dd>
         </dl>

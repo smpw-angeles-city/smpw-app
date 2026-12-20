@@ -441,6 +441,10 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .app-version { color: #b9d4f5; font-size: .72rem; text-align: center; }
 .cong-picker .cong-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin: 6px 0; }
 .cong-picker legend { font-weight: 600; padding: 0 4px; }
+.day-slots summary { cursor: pointer; color: var(--brand-600); font-weight: 500; }
+.day-slots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 14px; margin-top: 8px; }
+.day-times { margin-bottom: 4px; }
+.day-times strong { display: inline-block; min-width: 38px; }
 .cong-search { position: sticky; top: 0; z-index: 0; background: var(--surface); padding: 6px 0; display: grid; gap: 4px; }
 .cong-picker [hidden] { display: none !important; }
 .cong-table td, .cong-table th { white-space: nowrap; }

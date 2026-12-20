@@ -66,6 +66,13 @@ export const shiftNeeds = (loc, date) => {
   return (loc.days || []).includes(dayOfWeek(date)) ? { capacity: loc.capacity, minPerShift: loc.minPerShift } : null;
 };
 
+// The time slots a location has on a date: that weekday's own list when it has one, else the usual list.
+// (A special event always uses the usual list.)
+export const slotsOn = (loc, date) => {
+  const own = !loc.special && loc.daySlots?.[dayOfWeek(date)];
+  return own?.length ? own : loc.slots;
+};
+
 export const isManager = (u) => !!u && (u.role === 'admin' || u.role === 'keyman');
 export const canManage = (u, locId) =>
   !!u && (u.role === 'admin' || (u.role === 'keyman' && (u.locationIds || []).includes(locId)));
@@ -104,7 +111,7 @@ export function checkBook({ settings, actor, user, loc, date, slot, team, userBo
   if (self && !manage && !canVolunteerAt(user, loc, settings)) return 'This location is assigned to other congregations.';
   const need = shiftNeeds(loc, date);
   if (!need) return 'This location is not scheduled on that day.';
-  if (!loc.slots.includes(slot)) return 'That time slot does not exist.';
+  if (!slotsOn(loc, date).includes(slot)) return 'That time slot does not exist on that day.';
   const closure = (loc.closures || []).find((c) => c.date === date);
   if (closure) return `Closed on this day: ${closure.reason}`;
   if (slotStartMs(date, slot) <= now) return 'This shift has already started.';

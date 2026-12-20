@@ -198,13 +198,15 @@ export const store = {
   },
   // Team size for a location on a date (null when it has no shifts that day).
   needsOn(loc, date) { return rules.shiftNeeds(loc, date); },
+  // The time slots a location has on a date (a weekday can have its own).
+  slotsOn(loc, date) { return rules.slotsOn(loc, date); },
   // Every scheduled shift instance for a location between two dates (inclusive), with its team size.
   shiftsBetween(loc, fromIso, toIso) {
     const out = [];
     for (let date = fromIso; date <= toIso; date = addDaysISO(date, 1)) {
       const need = rules.shiftNeeds(loc, date);
       if (!need || this.closureOn(loc.id, date)) continue;
-      for (const slot of loc.slots) out.push({ locationId: loc.id, date, slot, ...need });
+      for (const slot of rules.slotsOn(loc, date)) out.push({ locationId: loc.id, date, slot, ...need });
     }
     return out;
   },

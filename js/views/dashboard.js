@@ -144,7 +144,7 @@ function managerDashboard(me) {
       const n = store.shiftTeam(loc.id, s.date, s.slot).length;
       if (n < s.minPerShift) understaffed.push({ ...s, loc, n });
     }
-    for (const slot of loc.slots) {
+    for (const slot of store.slotsOn(loc, t)) {
       const team = store.shiftTeam(loc.id, t, slot);
       if (team.length) today.push({ loc, slot, team, need: store.needsOn(loc, t) || loc });
     }
