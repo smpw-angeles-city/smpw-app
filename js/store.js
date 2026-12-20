@@ -73,7 +73,7 @@ function adopt(s) {
 }
 
 async function pull() {
-  // Signed out, the demo still needs the location list for its sign-up form; the server gives nothing.
+  // Signed out there is nothing to show; the server gives nothing.
   if (!demo && !backend.signedIn()) {
     adopt(EMPTY);
     return { ok: true };
@@ -179,7 +179,6 @@ export const store = {
   user(id) { return usersById.get(id); },
   saveUser: (user) => change('saveUser', { user }),
   removeUser: (userId) => change('removeUser', { userId }),
-  submitApplication: (data) => change('submitApplication', { data }),
   setStatus: (userId, status) => change('setStatus', { userId, status }),
   isManager: rules.isManager,
   roleLabel: rules.roleLabel,

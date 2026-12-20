@@ -4,7 +4,7 @@ import { needsTrainingAnswer, openTrainingPrompt } from './views/training.js';
 import { startPush } from './push.js';
 import { startLinks } from './links.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
-import { loginView, applyView } from './views/login.js';
+import { loginView } from './views/login.js';
 import { dashboardView } from './views/dashboard.js';
 import { scheduleView } from './views/schedule.js';
 import { myShiftsView } from './views/myshifts.js';
@@ -157,17 +157,12 @@ async function render() {
 
   const me = store.current();
   if (!me) {
-    // Signed in with a verified e-mail but no volunteer record yet: the only thing to do is sign up.
-    const target = store.demo ? (path === 'apply' ? 'apply' : 'login') : (store.signedIn() ? 'apply' : 'login');
-    if (path !== target) return navigate(target);
+    // Signed out, or signed in with a verified e-mail that nobody has added as a volunteer: the sign-in
+    // page says which. People do not sign themselves up; a coordinator or Location Keyman adds them.
+    if (path !== 'login') return navigate('login');
     app.replaceChildren(view);
-    (path === 'apply' ? applyView : loginView)(view, params);
+    loginView(view, params);
     window.scrollTo(0, 0);
-    return;
-  }
-  if (path === 'apply' && store.demo) {
-    app.replaceChildren(view);
-    applyView(view, params);
     return;
   }
   if (!allowed(me, path)) return navigate('dashboard');

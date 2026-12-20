@@ -1,15 +1,13 @@
-// Volunteer forms.
-// Sign-up ('apply') asks only for name, birthdate, mobile, e-mail, congregation and data privacy consent.
-// The profile adds gender, how the person serves and their availability.
+// Volunteer forms: a Location Keyman or coordinator adds people ('manage'); people edit their own
+// details, how they serve and their availability ('profile'). Nobody signs themselves up.
 // Nothing else from the S-73 application is collected: it stays on the paper form handled by the elders
 // and circuit overseer, and the app only records that the application was approved and when.
 import { html, todayISO, ageOn, confirmDialog, foldSections, unfoldSections } from '../utils.js';
 import { store } from '../store.js';
 import { SERVING, ROLE_CHOICES, validTitle } from '../shared/rules.js';
 import { trainingFields, bindTrainingFields, readTrainingFields } from './training.js';
-import { PREPARATION } from '../shared/rules.js';
 
-// Volunteers must be 18 or over. Everyone may sign up; only Location Keymen and coordinators see this
+// Volunteers must be 18 or over. Anyone may be added; only Location Keymen and coordinators see this
 // flag, on the volunteers list, the dashboard and when approving.
 export const MIN_AGE = 18;
 export function minorAge(u) {
@@ -49,7 +47,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Users created before middle initials stored a middle name.
 export const middleInitialOf = (u) => (u.middleInitial || u.middleName || '').trim().charAt(0).toUpperCase();
 
-// The congregations open for sign-up, grouped by circuit section, plus the person's own if it was since hidden.
+// The congregations shown in the list, grouped by circuit section, plus the person's own if it was since hidden.
 function congregationSelect(value) {
   const list = store.congregations().concat(value && store.congregation(value)?.active === false ? [store.congregation(value)] : []);
   const sections = [...new Set(list.map((c) => c.section))];
@@ -65,34 +63,28 @@ function congregationSelect(value) {
 }
 
 function basicsFields(u, mode) {
-  const apply = mode === 'apply';
-  const req = apply ? ' *' : '';
   // The e-mail address is the sign-in identity: people cannot change their own, a Location Keyman can.
-  const lockEmail = mode === 'profile' || (apply && !store.demo);
-  const email = u.email || (apply && !store.demo ? store.email() : '');
+  const lockEmail = mode === 'profile';
   return html`
     <fieldset>
       <legend>Name</legend>
-      <div class="${apply ? 'grid-2' : 'grid-name'}">
+      <div class="grid-name">
         <label>First name *<input name="firstName" required autocomplete="given-name" value="${u.firstName || ''}"></label>
-        ${apply ? '' : html`<label>M.I.<input name="middleInitial" maxlength="2" autocomplete="additional-name" class="mi" aria-label="Middle initial" value="${middleInitialOf(u)}"></label>`}
+        <label>M.I.<input name="middleInitial" maxlength="2" autocomplete="additional-name" class="mi" aria-label="Middle initial" value="${middleInitialOf(u)}"></label>
         <label>Last name *<input name="lastName" required autocomplete="family-name" value="${u.lastName || ''}"></label>
       </div>
-      ${apply ? html`<div class="grid-2">
-        <label>Birthdate *<input name="birthdate" type="date" required autocomplete="bday" max="${todayISO()}" value="${u.birthdate || ''}"></label>
-      </div>` : ''}
     </fieldset>
 
-    <fieldset>
+    <fieldset ${u.mobile || u.email ? '' : 'data-open'}>
       <legend>Contact</legend>
       <div class="grid-2">
-        <label>Mobile number${req}
+        <label>Mobile number
           <input name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="0917 123 4567" value="${u.mobile || ''}">
-          ${apply ? '' : html`<small class="muted">Philippine mobile, e.g. 0917 123 4567 or +63 917 123 4567</small>`}
+          <small class="muted">Philippine mobile, e.g. 0917 123 4567 or +63 917 123 4567</small>
         </label>
-        <label>E-mail address${req}
-          <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${email}" ${lockEmail ? 'readonly' : ''}>
-          ${mode === 'profile' ? html`<small class="muted">Used to sign in. Ask your Location Keyman if it needs to change.</small>` : ''}
+        <label>E-mail address
+          <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${u.email || ''}" ${lockEmail ? 'readonly' : ''}>
+          <small class="muted">${mode === 'profile' ? 'Used to sign in. Ask your Location Keyman if it needs to change.' : 'The volunteer signs in with this address.'}</small>
         </label>
       </div>
     </fieldset>
@@ -102,28 +94,7 @@ function basicsFields(u, mode) {
       <div class="grid-2">
         <label>Congregation *${congregationSelect(u.congregation)}</label>
       </div>
-      ${apply ? '' : html`<p class="hint">The congregation determines the home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>`}
-    </fieldset>`;
-}
-
-function privacyConsentFields() {
-  return html`
-    <fieldset class="privacy">
-      <legend>Data privacy consent</legend>
-      <p class="small">In line with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, we keep your name, birthdate, mobile number,
-        e-mail address, congregation, whether you attended the On-site Training and SMPW Orientation, and the availability you add
-        to your profile, only to schedule you for SMPW and to contact you
-        about your shifts.</p>
-      <details class="small">
-        <summary>Who can see it, and your rights</summary>
-        <ul class="privacy-list">
-          <li><strong>Who can see it:</strong> the SMPW coordinators and the Location Keymen for your location. Other volunteers see only your first name and last initial, on the shifts you are on.</li>
-          <li><strong>How long:</strong> while you serve in SMPW. Your details are removed when you ask to stop or are no longer serving.</li>
-          <li><strong>Your rights:</strong> you may view, correct or ask for deletion of your information at any time, through My Profile or your Location Keyman.</li>
-        </ul>
-      </details>
-      <label class="inline consent"><input type="checkbox" name="privacyConsent" required>
-        I consent to the collection and processing of my personal information for SMPW scheduling.</label>
+      <p class="hint">The congregation determines the home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>
     </fieldset>`;
 }
 
@@ -212,8 +183,7 @@ function approvalFields(u, me) {
 }
 
 /**
- * mode: 'apply'   – sign-up: name, contact, congregation, privacy consent
- *       'profile' – signed-in user: basics, serving as and availability
+ * mode: 'profile' – signed-in user: basics, serving as and availability
  *       'manage'  – Location Keyman / coordinator: the same plus approval
  */
 export function volunteerForm(u = {}, mode = 'manage', me = null) {
@@ -221,7 +191,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
   <form id="vol-form" class="form" data-mode="${mode}" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
     ${basicsFields(u, mode)}
-    ${mode === 'apply' ? html`${trainingFields(u, { required: true })}${privacyConsentFields()}` : detailFields(u, mode)}
+    ${detailFields(u, mode)}
     ${mode === 'manage' ? approvalFields(u, me) : ''}
     <p class="form-error" role="alert" hidden></p>
   </form>`;
@@ -229,8 +199,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 
 export function bindVolunteerForm(form) {
   bindTrainingFields(form);
-  // Sign-up stays fully open: everything in it still has to be filled in.
-  if (form.dataset.mode !== 'apply') foldSections(form);
+  foldSections(form);
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {
     const n = normalizePHMobile(mobile.value);
@@ -256,23 +225,16 @@ export function readVolunteerForm(form, mode, existing = null) {
     email: get('email').toLowerCase(),
     congregation,
     birthdate: get('birthdate'),
+    middleInitial: get('middleInitial').charAt(0).toUpperCase(),
+    gender: get('gender'),
+    servingAs: fd.getAll('servingAs'),
+    availability: Object.fromEntries(WEEKDAYS.map(([k]) => [k, get(`avail_${k}`) || 'NA'])),
+    weekendSat: Number(get('weekendSat')) || 0,
+    weekendSun: Number(get('weekendSun')) || 0,
   };
-  if (mode !== 'apply') {
-    Object.assign(data, {
-      middleInitial: get('middleInitial').charAt(0).toUpperCase(),
-      gender: get('gender'),
-      servingAs: fd.getAll('servingAs'),
-      availability: Object.fromEntries(WEEKDAYS.map(([k]) => [k, get(`avail_${k}`) || 'NA'])),
-      weekendSat: Number(get('weekendSat')) || 0,
-      weekendSun: Number(get('weekendSun')) || 0,
-    });
-  }
   if (mode === 'profile') data.emailNotifications = !!fd.get('emailNotifications');
   const prep = readTrainingFields(fd);
-  if (mode === 'apply') data.preparation = prep;
-  else {
-    for (const [key, a] of Object.entries(prep)) Object.assign(data, { [`${key}Attended`]: a.attended, [`${key}Date`]: a.date });
-  }
+  for (const [key, a] of Object.entries(prep)) Object.assign(data, { [`${key}Attended`]: a.attended, [`${key}Date`]: a.date });
   if (mode === 'manage') {
     data.status = get('status') || 'approved';
     data.s73ApprovedDate = get('s73ApprovedDate');
@@ -282,26 +244,14 @@ export function readVolunteerForm(form, mode, existing = null) {
       data.locationIds = fd.getAll('locationIds');
     }
   }
-  if (mode === 'apply') data.privacyConsent = !!fd.get('privacyConsent');
 
   const errors = [];
   if (!data.firstName || !data.lastName) errors.push('Enter your first and last name.');
-  if (mode === 'apply') {
-    if (!data.birthdate) errors.push('Enter your birthdate.');
-    else if (data.birthdate > todayISO()) errors.push('Birthdate cannot be in the future.');
-    if (!rawMobile) errors.push('Enter your mobile number.');
-    if (!data.email) errors.push('Enter your e-mail address.');
-  } else if (!rawMobile && !data.email) {
-    errors.push('Enter a mobile number or e-mail address.');
-  }
+  if (!rawMobile && !data.email) errors.push('Enter a mobile number or e-mail address.');
   if (rawMobile && !mobile) errors.push('Mobile number must be a Philippine mobile number, e.g. 0917 123 4567.');
   if (data.email && !EMAIL_RE.test(data.email)) errors.push('E-mail address looks incorrect.');
   const isStaff = ['admin', 'keyman'].includes(data.role ?? existing?.role);
   if (!data.congregation && !isStaff) errors.push('Select your congregation.');
-  if (mode === 'apply') {
-    for (const { key, label } of PREPARATION) if (!prep[key]) errors.push(`Answer Yes or No: have you attended the ${label}?`);
-  }
-  if (mode === 'apply' && !data.privacyConsent) errors.push('Please tick the data privacy consent to continue.');
   return { data, errors };
 }
 

@@ -98,7 +98,8 @@ export function toast(msg, type = 'info') {
 export const isPhone = () => window.matchMedia('(max-width: 640px)').matches;
 
 // On phones, each section (fieldset) of a long form folds into one line: its title and a summary of the
-// answers. Sections that still need an answer start open; tapping the line opens or closes a section.
+// answers. Sections that still need an answer (or are marked data-open) start open; tapping the line opens
+// or closes a section.
 export function foldSections(form) {
   if (!isPhone()) return;
   for (const set of form.querySelectorAll(':scope > fieldset')) {
@@ -121,7 +122,7 @@ export function foldSections(form) {
     head.addEventListener('click', () => setOpen(set.classList.contains('collapsed')));
     set.addEventListener('change', update);
     const empty = [...set.querySelectorAll('[required]')].some((el) => (el.type === 'checkbox' ? !el.checked : !el.value));
-    setOpen(set.classList.contains('needs-answer') || empty);
+    setOpen(set.classList.contains('needs-answer') || 'open' in set.dataset || empty);
   }
 }
 

@@ -38,11 +38,8 @@ const sessionId = () => readLS(SESSION_KEY) ?? memorySession;
 export const demoBackend = {
   signedIn: () => !!sessionId(),
   async call(action, args) {
-    // Signing up always creates a new person, even while browsing as someone else.
-    const actor = action === 'submitApplication' ? null : await repo.getUser(sessionId() || '');
-    const r = await service[action]({ actor, email: '' }, args);
-    if (action === 'submitApplication' && r.ok) this.login(r.user.id);
-    return r;
+    const actor = await repo.getUser(sessionId() || '');
+    return service[action]({ actor, email: '' }, args);
   },
   profiles: () => db.users.map((u) => ({
     id: u.id, name: u.name, role: u.role, title: u.title || '', status: u.status, congregation: u.congregation,

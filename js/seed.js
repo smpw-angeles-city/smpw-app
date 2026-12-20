@@ -132,10 +132,10 @@ export function buildSeed() {
       users.push({ id: `u-v${n}`, role: 'volunteer', status: 'approved', source: 'keyman', locationIds: [], s73ApprovedDate: '2026-09-01', createdAt: now, ...p });
     }
   }
-  // Two self-registered applicants awaiting approval.
+  // Two volunteers added as pending, awaiting approval.
   for (const cong of [section('PM-01')[0], section('PM-03')[1]]) {
     const p = person(rand, n++, cong);
-    users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'self', locationIds: [], privacyConsent: true, privacyConsentAt: now, createdAt: now, ...p });
+    users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'keyman', locationIds: [], createdAt: now, ...p });
   }
 
   // Bookings for last week through next week.
@@ -173,7 +173,7 @@ export function buildSeed() {
   }
   for (const p of users.filter((x) => x.status === 'pending')) {
     for (const k of users.filter((x) => x.role === 'admin' || x.locationIds?.includes(p.homeLocationId))) {
-      note(k.id, `New volunteer sign-up: ${p.name} (${p.congregation}) is awaiting approval.`, 'volunteers?status=pending');
+      note(k.id, `${p.name} (${p.congregation}) is awaiting approval.`, 'volunteers?status=pending');
     }
   }
 

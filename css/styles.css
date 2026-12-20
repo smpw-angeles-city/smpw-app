@@ -336,14 +336,10 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 16px; }
 .check-row { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .avail-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.consent { align-items: flex-start !important; }
-.consent input { margin-top: 4px; }
 .form-error { background: var(--bad-bg); color: var(--bad); border-radius: var(--radius-sm); padding: 10px 12px; margin: 0; font-weight: 500; }
 .grid-name { display: grid; grid-template-columns: minmax(0, 2fr) 72px minmax(0, 2fr); gap: 16px; }
 .mi { text-align: center; text-transform: uppercase; }
 .form-section-title { margin: 12px 0 0; color: var(--brand-700); font-size: 1.05rem; border-top: 1px solid var(--border); padding-top: 18px; }
-.privacy { background: var(--brand-50); border-color: #cfe3fa; }
-.privacy-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .status-card.info { border-left-color: var(--brand-500); }
 .filters { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 
@@ -363,7 +359,7 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .toast-error { background: #b3261e; }
 .toast.out { opacity: 0; transform: translateY(8px); }
 
-/* ---------- Auth / apply ---------- */
+/* ---------- Auth ---------- */
 .auth-page { display: grid; grid-template-columns: 1fr 1.1fr; min-height: 100vh; }
 .auth-hero {
   background: radial-gradient(circle at 30% 20%, #1e88e5, #0b4fa3 55%, #082f6b);
@@ -373,9 +369,6 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .auth-hero h1 { font-size: 2rem; margin-bottom: 4px; }
 .auth-hero p { color: #d4e5fb; margin: 0 0 18px; max-width: 420px; }
 .auth-hero .muted { color: #b9d4f5; }
-.auth-cta { margin-bottom: 16px; }
-.auth-cta .btn-primary { background: #fff; color: var(--brand-700); border-color: #fff; }
-.auth-cta .btn-primary:hover { background: var(--brand-100); }
 .auth-panel { margin: 32px; align-self: center; max-height: calc(100vh - 64px); overflow-y: auto; }
 .auth-panel h3 { margin: 18px 0 8px; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
 .profile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
@@ -388,11 +381,6 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .profile-pick small { display: block; color: var(--muted); }
 .more-vols { margin-top: 14px; }
 .more-vols summary { cursor: pointer; color: var(--brand-600); font-weight: 500; margin-bottom: 8px; }
-.apply-page { max-width: 920px; margin: 0 auto; padding: 24px 16px 60px; }
-.apply-head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
-.apply-head h1 { margin: 0; }
-.apply-head p { margin: 0; }
-.apply-logo { width: 64px; height: 64px; border-radius: 50%; }
 .back-link { width: 100%; }
 
 /* ---------- Directory ---------- */

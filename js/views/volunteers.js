@@ -41,7 +41,7 @@ const inAgeGroup = (age, group) => {
 
 export function editVolunteer(u, me, onSaved) {
   const isNew = !u?.id;
-  const modal = openModal(isNew ? 'Add approved volunteer' : `Edit ${u.name}`, html`
+  const modal = openModal(isNew ? 'Add volunteer' : `Edit ${u.name}`, html`
     ${volunteerForm(u || { status: 'approved', s73ApprovedDate: todayISO() }, 'manage', me)}
     <div class="actions">
       ${!isNew && me.role === 'admin' && u.id !== me.id ? html`<button class="btn btn-ghost-danger" data-delete>Delete</button><span class="grow"></span>` : ''}
@@ -188,7 +188,7 @@ export function volunteersView(root, params) {
       return refresh();
     }
     const de = t.closest('[data-decline]');
-    if (de && await confirmDialog(`Decline the sign-up from ${store.user(de.dataset.decline).name}?`, { okLabel: 'Decline', danger: true })) {
+    if (de && await confirmDialog(`Decline ${store.user(de.dataset.decline).name}?`, { okLabel: 'Decline', danger: true })) {
       const r = await store.setStatus(de.dataset.decline, 'declined');
       if (!r.ok) toast(r.error, 'error');
       refresh();

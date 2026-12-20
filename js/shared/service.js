@@ -77,10 +77,6 @@ const selfView = (u) => {
 // What everyone may see of a congregation; the number and e-mail are for coordinators.
 const publicCongregation = (c) => ({ id: c.id, name: c.name, city: c.city, section: c.section, active: c.active !== false });
 const byCongregation = (a, b) => (a.section || '').localeCompare(b.section || '') || a.name.localeCompare(b.name);
-const signupLocation = (l) => ({
-  id: l.id, name: l.name, congregations: l.congregations || [], openToAll: !!l.openToAll, notes: l.notes || '',
-  keyPersons: [], days: [], slots: [], closures: [],
-});
 
 // `push`, when given, delivers a message to phones: push(tokens, { body, link }) resolves to the tokens that
 // no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link }). Without them (the
@@ -117,15 +113,12 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     await repo.markReminded(b);
   }
   // Reads { training: { attended, date }, orientation: {...} } into record fields; questions left out are
-  // not changed. `required` demands an answer to every question (sign-up).
-  function readPreparation(answers, { required = false } = {}) {
+  // not changed.
+  function readPreparation(answers) {
     const fields = {};
     for (const { key, label } of PREPARATION) {
       const a = answers?.[key];
-      if (!a?.attended) {
-        if (required) return { error: `Please answer: have you attended the ${label}?` };
-        continue;
-      }
+      if (!a?.attended) continue;
       if (!YES_NO.includes(a.attended)) return { error: `Please answer Yes or No for the ${label}.` };
       const date = a.attended === 'yes' ? cleanField(`${key}Date`, a.date) : '';
       if (a.attended === 'yes' && a.date && !date) return { error: `Enter a valid ${label} date, not in the future, or leave it empty.` };
@@ -192,7 +185,10 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
   // Side effects of a status change, run after the record is saved.
   async function afterStatusChange(user, prev, actor) {
     if (user.status === prev) return;
-    if (user.status === 'approved') {
+    if (user.status === 'approved' && prev === undefined) {
+      await notify(user.id, `${actor ? actor.name : 'A coordinator'} added you to the SMPW Scheduler. Sign in with this e-mail address to see the schedule and your shifts.`, 'schedule',
+        'You have been added to the SMPW Scheduler');
+    } else if (user.status === 'approved') {
       await notify(user.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}.`, 'schedule',
         'Your SMPW account is approved');
     }
@@ -202,20 +198,20 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         if (slotStartMs(b.date, b.slot) >= now) await repo.removeBooking(b);
       }
       if (user.status === 'declined') {
-        await notify(user.id, 'Your sign-up could not be approved at this time. Please speak with your Location Keyman.', 'dashboard',
-          'Your SMPW sign-up');
+        await notify(user.id, 'Your account could not be approved at this time. Please speak with your Location Keyman.', 'dashboard',
+          'Your SMPW account');
       }
     }
   }
 
-  // `before` is the stored record: a congregation hidden from sign-up may be kept, but not newly chosen.
+  // `before` is the stored record: a congregation hidden from the list may be kept, but not newly chosen.
   function validatePerson(rec, congregations, before = null) {
     if (!rec.firstName || !rec.lastName) return 'Enter the first and last name.';
     if (rec.email && !EMAIL_RE.test(rec.email)) return 'E-mail address looks incorrect.';
     if (!rec.congregation && rec.role === 'volunteer') return 'Select the congregation.';
     const cong = rec.congregation && congregations.find((c) => c.name === rec.congregation);
     if (rec.congregation && !cong) return 'Choose the congregation from the list.';
-    if (cong && cong.active === false && rec.congregation !== before?.congregation) return 'That congregation is not open for sign-up. Choose another.';
+    if (cong && cong.active === false && rec.congregation !== before?.congregation) return 'That congregation is hidden from the list. Choose another.';
     return null;
   }
 
@@ -240,12 +236,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const now = clock();
       const today = todayManila(now);
       const [settings, locations, congregations] = await Promise.all([getSettings(), repo.listLocations(), listCongregations()]);
+      // A verified e-mail that nobody has added as a volunteer sees nothing: people do not sign themselves up.
       if (!actor) {
-        return {
-          ok: true, me: null, email: email || '', settings, users: [], bookings: [], notifications: [],
-          congregations: congregations.filter((c) => c.active !== false).map(publicCongregation),
-          bookingsFrom: today, locations: locations.filter((l) => l.active !== false).map(signupLocation),
-        };
+        return { ok: true, me: null, email: email || '', settings, users: [], bookings: [], notifications: [], congregations: [], bookingsFrom: today, locations: [] };
       }
       const start = isValidDate(from) ? from : `${addDaysISO(`${today.slice(0, 8)}01`, -1).slice(0, 8)}01`;
       // Recent and future bookings come from a strongly consistent read. The per-person listing may lag a
@@ -485,37 +478,6 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       return storePerson(rec, existing, actor);
     },
 
-    // Self sign-up. On the server the e-mail comes from the verified sign-in, not from the form.
-    async submitApplication({ actor, email }, { data } = {}) {
-      if (actor) return fail('You already have an account.');
-      if (!data?.privacyConsent) return fail('Please tick the data privacy consent to continue.');
-      const [locations, congregations] = await Promise.all([repo.listLocations(), listCongregations()]);
-      const rec = {
-        id: randomId('u'), role: 'volunteer', status: 'pending', source: 'self', locationIds: [], createdAt: stamp(),
-        privacyConsent: true, privacyConsentAt: stamp(), email: cleanField('email', email || data.email),
-      };
-      for (const k of ['firstName', 'middleInitial', 'lastName', 'birthdate', 'mobile', 'congregation']) rec[k] = cleanField(k, data[k]);
-      const prep = readPreparation(data.preparation, { required: true });
-      if (prep.error) return fail(prep.error);
-      Object.assign(rec, prep.fields);
-      if (!rec.email) return fail('Enter your e-mail address.');
-      if (!rec.birthdate) return fail('Enter a valid birthdate.');
-      if (!rec.mobile) return fail('Enter your mobile number.');
-      const err = validatePerson(rec, congregations);
-      if (err) return fail(err);
-      if (await repo.getUserByEmail(rec.email)) return fail('An account with this e-mail address already exists. Please sign in instead.');
-      finishPerson(rec, locations);
-      const saved = await storePerson(rec, null, null);
-      if (!saved.ok) return saved;
-      const notYet = PREPARATION.filter(({ key }) => rec[`${key}Attended`] === 'no').map((p) => `the ${p.label}`);
-      const prepNote = notYet.length ? ` Has not attended ${notYet.join(' or ')} yet.` : '';
-      for (const m of managersOf(await repo.listUsers(), rec.homeLocationId)) {
-        await notify(m.id, `New volunteer sign-up: ${rec.name} (${rec.congregation}) is awaiting approval.${prepNote}`, 'volunteers?status=pending');
-      }
-      await notify(rec.id, 'Thank you for signing up. Please add your availability in My Profile so your Location Keyman can schedule you once your account is approved.', 'profile');
-      return saved;
-    },
-
     async removeUser({ actor }, { userId } = {}) {
       if (actor?.role !== 'admin' || userId === actor.id) return fail(NOT_ALLOWED);
       const user = await repo.getUser(String(userId || ''));
@@ -594,14 +556,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       return { ok: true, congregation: rec };
     },
 
-    // A congregation people still belong to is not removed: they are moved first, or it is hidden from sign-up.
+    // A congregation people still belong to is not removed: they are moved first, or it is hidden from the list.
     async removeCongregation({ actor }, { congregationId: id } = {}) {
       if (actor?.role !== 'admin') return fail(NOT_ALLOWED);
       const cong = (await listCongregations()).find((c) => c.id === id);
       if (!cong) return fail('Congregation not found.');
       const members = (await repo.listUsers()).filter((u) => u.congregation === cong.name).length;
       if (members) {
-        return fail(`${members} ${members === 1 ? 'person belongs' : 'people belong'} to ${cong.name}. Move them to another congregation first, or untick "Open for sign-up" to hide it.`);
+        return fail(`${members} ${members === 1 ? 'person belongs' : 'people belong'} to ${cong.name}. Move them to another congregation first, or untick "Shown in the congregation list" to hide it.`);
       }
       for (const l of await repo.listLocations()) {
         if ((l.congregations || []).includes(cong.name)) await repo.putLocation({ ...l, congregations: l.congregations.filter((c) => c !== cong.name) });

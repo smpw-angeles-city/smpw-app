@@ -10,8 +10,6 @@ import { renderMail } from '../backend/src/ses.js';
 // Two congregations from the official list, standing in for the two home locations' congregations.
 const MOLAVE = 'Belen Homesite - Angeles City PAM';
 const BAYAN = 'South Maimpis - San Fernando City PAM';
-// Sign-up answers to the preparation questions.
-const PREP = { training: { attended: 'yes', date: '2026-03-14' }, orientation: { attended: 'no' } };
 const SLOT = '09:00-11:00';
 const NOW = Date.parse('2026-12-07T00:00:00Z'); // Monday 08:00 in Manila
 const TODAY = todayManila(NOW);
@@ -159,7 +157,8 @@ for (const [name, makeRepo] of backends) {
     const stranger = await svc.sync({ actor: null, email: 'new@example.com' });
     assert.equal(stranger.me, null);
     assert.deepEqual([stranger.users.length, stranger.bookings.length], [0, 0]);
-    assert.deepEqual(stranger.locations.map((l) => l.id).sort(), ['cpm', 'ncc', 'tdm']);
+    assert.deepEqual([stranger.locations.length, stranger.congregations.length], [0, 0], 'nothing for an e-mail nobody has added');
+    assert.equal(svc.submitApplication, undefined, 'people do not sign themselves up');
   });
 
   test(`${name}: who may change people`, async () => {
@@ -195,21 +194,24 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.sync(await as('cora'))).settings.maxShiftsPerWeek, 1);
   });
 
-  test(`${name}: sign-up, approval and deactivation`, async () => {
-    const { svc, as, repo } = await world(makeRepo);
-    const data = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: MOLAVE, email: 'spoof@example.com', birthdate: '1995-03-02', privacyConsent: true, preparation: PREP };
-    assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, privacyConsent: false } })).error, /consent/);
-    assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '' } })).error, /birthdate/);
-    assert.match((await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data: { ...data, birthdate: '2999-01-01' } })).error, /birthdate/);
-    assert.match((await svc.submitApplication({ actor: null, email: 'ana@example.com' }, { data })).error, /already exists/);
-    const r = await svc.submitApplication({ actor: null, email: 'nina@example.com' }, { data });
-    assert.deepEqual([r.ok, r.user.status, r.user.email, r.user.role], [true, 'pending', 'nina@example.com', 'volunteer'], 'the signed-in address wins over the form');
-    assert.equal(r.user.birthdate, '1995-03-02');
-    assert.deepEqual([r.user.trainingAttended, r.user.trainingDate, r.user.orientationAttended, r.user.orientationDate], ['yes', '2026-03-14', 'no', '']);
-    assert.match((await svc.submitApplication({ actor: null, email: 'x@example.com' }, { data: { ...data, preparation: { training: PREP.training } } })).error, /SMPW Orientation/);
+  test(`${name}: adding a volunteer, approval and deactivation`, async () => {
+    const mails = [];
+    const { svc, as, repo } = await world(makeRepo, { mail: async (m) => { mails.push(m); } });
+    const user = { firstName: 'Nina', lastName: 'Cruz', mobile: '0917 111 2222', congregation: MOLAVE, email: 'nina@example.com', birthdate: '1995-03-02' };
+    assert.match((await svc.saveUser(await as('ana'), { user })).error, /permission/, 'volunteers do not add people');
+    assert.match((await svc.saveUser(await as('key'), { user: { ...user, email: 'ana@example.com' } })).error, /already uses/);
+    mails.length = 0;
+    const added = await svc.saveUser(await as('key'), { user });
+    assert.deepEqual([added.ok, added.user.status, added.user.role, added.user.approvedBy], [true, 'approved', 'volunteer', 'key Santos']);
+    assert.deepEqual(mails.map((m) => [m.to, m.subject]), [['nina@example.com', 'You have been added to the SMPW Scheduler']]);
+    assert.match(mails[0].text, /^key Santos added you .*Sign in with this e-mail address/);
+    assert.equal((await svc.sync({ actor: added.user, email: 'nina@example.com' })).me.id, added.user.id, 'they can sign in straight away');
+
+    // Added as pending while the S-73 is still with the elders: no message until approved.
+    mails.length = 0;
+    const r = await svc.saveUser(await as('key'), { user: { ...user, firstName: 'Nora', email: 'nora@example.com', status: 'pending' } });
+    assert.deepEqual([r.ok, r.user.status, mails.length], [true, 'pending', 0]);
     const nina = { actor: r.user, email: r.user.email };
-    assert.match((await svc.submitApplication(nina, { data })).error, /already have an account/);
-    assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /Nina Cruz .*Has not attended the SMPW Orientation yet/.test(n.text)));
 
     assert.match((await svc.setStatus(nina, { userId: r.user.id, status: 'approved' })).error, /permission/);
     assert.equal((await svc.setStatus(await as('key'), { userId: r.user.id, status: 'approved' })).ok, true);
@@ -326,14 +328,8 @@ for (const [name, makeRepo] of backends) {
     assert.deepEqual(mails.map((m) => [m.to, m.subject.split(':')[0]]),
       [['ana@example.com', 'Removed from shift'], ['pat@example.com', 'Your SMPW account is approved']]);
 
-    // Sign-up alerts, Shift Keyman and reports stay in the app.
-    mails.length = 0;
-    await svc.submitApplication({ actor: null, email: 'nina@example.com' }, {
-      data: { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', congregation: MOLAVE, privacyConsent: true, preparation: PREP },
-    });
-    assert.equal(mails.length, 0);
-
     // Turning e-mails off in My Profile stops them; the app still gets the message.
+    mails.length = 0;
     assert.equal((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), emailNotifications: false } })).ok, true);
     assert.equal((await repo.getUser('ana')).emailNotifications, false);
     assert.equal((await svc.book(await as('key'), { ...tomorrow, userId: 'ana' })).ok, true);
@@ -396,9 +392,9 @@ for (const [name, makeRepo] of backends) {
     const { svc, as, repo } = await world(makeRepo);
     // Numbers and e-mails stored before congregations had records are carried over when the list is first filled.
     await repo.putCongregationContacts({ [BAYAN]: { number: '12345', email: 'test@example.org' } });
-    const data = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', privacyConsent: true, preparation: PREP };
-    assert.match((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: 'Molave' } })).error, /from the list/);
-    assert.equal((await svc.submitApplication({ actor: null, email: 'n@example.com' }, { data: { ...data, congregation: BAYAN } })).ok, true);
+    const user = { firstName: 'Nina', lastName: 'Cruz', birthdate: '1990-01-01', mobile: '0917 111 2222', email: 'n@example.com' };
+    assert.match((await svc.saveUser(await as('admin'), { user: { ...user, congregation: 'Molave' } })).error, /from the list/);
+    assert.equal((await svc.saveUser(await as('admin'), { user: { ...user, congregation: BAYAN } })).ok, true);
     assert.match((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), congregation: 'Somewhere' } })).error, /from the list/);
 
     // A location keeps only known names, as many as are ticked.
@@ -414,7 +410,6 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await bayan(await as('admin'))).number, '12345');
     assert.equal((await bayan(await as('key'))).number, undefined);
     assert.equal((await bayan(await as('ana'))).email, undefined);
-    assert.equal((await bayan({ actor: null, email: 'x@example.com' })).number, undefined);
   });
 
   test(`${name}: coordinators add, rename and remove congregations`, async () => {
@@ -436,11 +431,10 @@ for (const [name, makeRepo] of backends) {
     assert.ok(!(await repo.getLocation('cpm')).congregations.some((c) => c.startsWith('Riverside')));
     assert.ok((await repo.getLocation('tdm')).congregations.includes(renamed.name));
 
-    // Hidden from sign-up: kept by its members, not newly chosen.
+    // Hidden from the list: kept by its members, not newly chosen.
     assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...renamed, active: false } })).ok, true);
     assert.equal((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), mobile: '0917 222 3333' } })).ok, true);
-    assert.match((await svc.saveUser(await as('admin'), { user: { ...(await repo.getUser('ben')), congregation: renamed.name } })).error, /not open/);
-    assert.ok(!(await svc.sync({ actor: null, email: 'x@example.com' })).congregations.some((c) => c.name === renamed.name));
+    assert.match((await svc.saveUser(await as('admin'), { user: { ...(await repo.getUser('ben')), congregation: renamed.name } })).error, /hidden/);
 
     // Not removed while anyone belongs to it.
     assert.match((await svc.removeCongregation(await as('admin'), { congregationId: added.congregation.id })).error, /1 person belongs/);

@@ -58,7 +58,7 @@ function volunteerDashboard(me) {
 
   const statusCard = me.status === 'pending' ? html`
     <div class="card status-card">
-      <h2>Your sign-up is awaiting approval</h2>
+      <h2>Your account is awaiting approval</h2>
       <p>A Location Keyman for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
       You will get a notification when your account is approved.</p>
       <p class="muted small">Meanwhile you can look at the schedule.</p>
@@ -162,13 +162,13 @@ function managerDashboard(me) {
       ${kpi('Coverage this week', `${coverage}%`, `${staffed} of ${shifts} shifts staffed`, coverage >= 80 ? 'good' : coverage >= 50 ? 'warn' : 'bad')}
       ${kpi('Need volunteers', understaffed.length, 'next 7 days', understaffed.length ? 'warn' : 'good')}
       ${kpi('Awaiting confirmation', awaiting, 'assigned shifts, next 7 days', awaiting ? 'warn' : 'good')}
-      ${kpi('Pending sign-ups', pending.length, '', pending.length ? 'warn' : '')}
+      ${kpi('Pending approval', pending.length, '', pending.length ? 'warn' : '')}
       ${kpi('Active volunteers', active.length)}
     </div>
 
     ${pending.length ? html`
     <section class="card">
-      <div class="card-head"><h2>Sign-ups awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
+      <div class="card-head"><h2>Volunteers awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
       <ul class="simple-list">
         ${pending.map((u) => html`<li>
           <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${store.congregationLabel(u.congregation)} · ${u.mobile || u.email}</small></span>

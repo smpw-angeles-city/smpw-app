@@ -1,6 +1,5 @@
 import { html, toast, busy } from '../utils.js';
 import { store } from '../store.js';
-import { volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors } from './forms.js';
 import { navigate } from '../router.js';
 
 
@@ -44,13 +43,14 @@ function demoPanel() {
     </div>`;
 }
 
-// Real sign-in: an e-mailed one-time code, the same for returning and new volunteers.
+// Real sign-in: an e-mailed one-time code, for people a coordinator or Location Keyman has already added.
 function signInPanel() {
   return html`
     <div class="auth-panel card">
       <h2>Sign in</h2>
       <form class="form" id="email-form" novalidate>
-        <p>Enter your e-mail address and we will send you a sign-in code. New volunteers start here too.</p>
+        <p>Enter your e-mail address and we will send you a sign-in code.</p>
+        <p class="muted small">New volunteer? Your Location Keyman or a coordinator adds you first, then you can sign in here.</p>
         ${store.devAuth ? html`<div class="notice"><strong>Local development.</strong> No e-mail is sent and any code is accepted.
           Try <code>smpw.coordinator@example.com</code> or <code>andres.villanueva@example.com</code>.</div>` : ''}
         <label>E-mail address<input name="email" type="email" autocomplete="email" placeholder="name@example.com" required></label>
@@ -66,6 +66,18 @@ function signInPanel() {
         </div>
       </form>
       <p class="form-error" role="alert" hidden></p>
+    </div>`;
+}
+
+// Signed in with a verified e-mail address that nobody has added as a volunteer yet.
+function notAddedPanel() {
+  return html`
+    <div class="auth-panel card">
+      <h2>Not added yet</h2>
+      <p><strong>${store.email()}</strong> is not on the volunteer list.</p>
+      <p>Ask your Location Keyman or a coordinator to add you with this e-mail address, then sign in again.
+        If they added you with a different address, sign in with that one.</p>
+      <div class="actions"><button class="btn btn-primary btn-lg" id="other-email">Use a different e-mail</button></div>
     </div>`;
 }
 
@@ -146,14 +158,18 @@ export function loginView(root) {
       <img src="assets/logo.jpeg" alt="SMPW Angeles City, Pampanga logo" class="auth-logo">
       <h1>SMPW Scheduler</h1>
       <p>Special Metropolitan Public Witnessing · Angeles City, Pampanga</p>
-      ${store.demo ? html`<div class="auth-cta">
-        <a class="btn btn-primary btn-lg" href="#/apply">Volunteer sign-up</a>
-      </div>` : ''}
       <p class="muted small">Book cart witnessing shifts${places.length ? ` at ${places.join(', ')}` : ''}.</p>
     </div>
-    ${store.demo ? demoPanel() : signInPanel()}
+    ${store.demo ? demoPanel() : store.signedIn() ? notAddedPanel() : signInPanel()}
   </div>`);
 
+  if (!store.demo && store.signedIn()) {
+    root.querySelector('#other-email').addEventListener('click', async () => {
+      await store.logout();
+      navigate('login');
+    });
+    return;
+  }
   if (!store.demo) return bindSignIn(root);
   root.querySelector('#leave-review')?.addEventListener('click', () => store.endReviewDemo());
   root.addEventListener('click', async (e) => {
@@ -163,52 +179,4 @@ export function loginView(root) {
     toast(`Signed in as ${store.current().name}`, 'success');
     navigate('dashboard');
   });
-}
-
-export function applyView(root) {
-  const me = store.current();
-  const back = html`<a href="#/${me ? 'dashboard' : 'login'}" class="back-link" data-back>← ${store.demo ? 'Back' : 'Sign out'}</a>`;
-  root.innerHTML = String(html`
-  <div class="apply-page">
-    <header class="apply-head">
-      ${back}
-      <img src="assets/logo.jpeg" alt="" class="apply-logo">
-      <div>
-        <h1>Volunteer sign-up</h1>
-        <p class="muted">Special Metropolitan Public Witnessing · Angeles City</p>
-      </div>
-    </header>
-    <div class="card">
-      <div class="notice">
-        ${store.demo ? '' : html`<strong>${store.email()}</strong> is not registered yet. `}
-        Sign up with your name, birthdate, mobile number and congregation. Your Location Keyman approves your account once your
-        S-73 application has been approved.
-      </div>
-      ${volunteerForm({}, 'apply', me)}
-      <div class="actions">
-        <a class="btn" href="#/${me ? 'dashboard' : 'login'}" data-back>${store.demo ? 'Cancel' : 'Sign out'}</a>
-        <button class="btn btn-primary" id="submit-apply">Submit sign-up</button>
-      </div>
-    </div>
-  </div>`);
-
-  if (!store.demo) {
-    root.querySelectorAll('[data-back]').forEach((a) => a.addEventListener('click', async (e) => {
-      e.preventDefault();
-      await store.logout();
-      navigate('login');
-    }));
-  }
-  const form = root.querySelector('#vol-form');
-  bindVolunteerForm(form);
-  const submit = root.querySelector('#submit-apply');
-  submit.addEventListener('click', () => busy(submit, async () => {
-    const { data, errors } = readVolunteerForm(form, 'apply');
-    showFormErrors(form, errors);
-    if (errors.length) return;
-    const r = await store.submitApplication(data);
-    if (!r.ok) return showFormErrors(form, [r.error]);
-    toast('Sign-up received. Your Location Keyman will review it.', 'success');
-    navigate('dashboard');
-  }));
 }

@@ -1,4 +1,4 @@
-// Congregations, for coordinators: the list people choose from at sign-up, which location each belongs to,
+// Congregations, for coordinators: the list a volunteer's congregation is chosen from, which location each belongs to,
 // and each one's number and jwpub.org e-mail address.
 import { html, openModal, toast, confirmDialog, busy } from '../utils.js';
 import { store } from '../store.js';
@@ -30,7 +30,7 @@ function editCongregation(c) {
         </select>
         <small class="muted">Its volunteers' home location. Changing it moves them.</small>
       </label>
-      <label class="inline"><input type="checkbox" name="active" ${cong.active !== false ? 'checked' : ''}> Open for sign-up (shown in the congregation list)</label>
+      <label class="inline"><input type="checkbox" name="active" ${cong.active !== false ? 'checked' : ''}> Shown in the congregation list</label>
       ${isNew ? '' : html`<p class="hint">${members ? `${members} ${members === 1 ? 'person belongs' : 'people belong'} to this congregation. Renaming it moves them too.` : 'Nobody belongs to this congregation yet.'}</p>`}
       <p class="form-error" role="alert" hidden></p>
     </form>
@@ -64,7 +64,7 @@ function editCongregation(c) {
 
   const remove = modal.el.querySelector('[data-remove]');
   remove?.addEventListener('click', async () => {
-    if (members) return showError(`${members} ${members === 1 ? 'person belongs' : 'people belong'} to this congregation. Move them to another congregation first, or untick "Open for sign-up" to hide it.`);
+    if (members) return showError(`${members} ${members === 1 ? 'person belongs' : 'people belong'} to this congregation. Move them to another congregation first, or untick "Shown in the congregation list" to hide it.`);
     if (!await confirmDialog(`Remove ${cong.name}?`, { okLabel: 'Remove', danger: true })) return;
     await busy(remove, async () => {
       const r = await store.removeCongregation(cong.id);
@@ -92,7 +92,7 @@ export function congregationsView(root) {
           <thead><tr><th>Section</th><th>Congregation</th><th>City</th><th>Location</th><th class="num">People</th><th class="num">Number</th><th>E-mail</th><th></th></tr></thead>
           <tbody>${list.map((c) => html`<tr>
             <td>${c.section || '—'}</td>
-            <td><strong>${c.name.replace(/\s+-\s+.*$/, '')}</strong>${c.active === false ? html` <span class="tag">hidden from sign-up</span>` : ''}</td>
+            <td><strong>${c.name.replace(/\s+-\s+.*$/, '')}</strong>${c.active === false ? html` <span class="tag">hidden</span>` : ''}</td>
             <td>${c.city || '—'}</td>
             <td>${store.locationOf(c.name)?.name || html`<span class="muted">Open-to-all</span>`}</td>
             <td class="num">${membersOf(c.name)}</td>

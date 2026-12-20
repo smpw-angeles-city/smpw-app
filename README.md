@@ -10,8 +10,8 @@ The same code runs in two modes, chosen by `js/config.js`:
 ## What it does
 
 - Sign-in: in the demo, pick any coordinator, key person or volunteer profile to see the app from their point of view. Live, enter an e-mail address and the code sent to it.
-- Volunteer sign-up: first name, last name, Philippine mobile number, e-mail, congregation and data privacy consent (RA 10173). New sign-ups are "pending" until a key person approves them.
-- Volunteer profile: gender, serving as (Publisher, Regular Pioneer (RP), Elder) and availability, filled in after sign-up.
+- Volunteers are added by a coordinator or Location Keyman (Volunteers > Add volunteer): name, Philippine mobile number, e-mail and congregation. There is no self sign-up: the sign-in page is only for people already added, and an e-mail address nobody has added is told to ask their Location Keyman or a coordinator. A volunteer added with an e-mail address is e-mailed that they can sign in.
+- Volunteer profile: gender, serving as (Publisher, Regular Pioneer (RP), Elder) and availability, filled in by the volunteer or the Location Keyman.
 - Key persons can also add approved volunteers directly.
 - Schedule: weekly grid per location, colour-coded by staffing (full, staffed, needs more, empty).
     - Key persons and coordinators assign and remove volunteers, with a ✓ on people whose availability matches the shift.
@@ -21,9 +21,9 @@ The same code runs in two modes, chosen by `js/config.js`:
     - With self-booking on, volunteers can book their congregation's location and New Clark City (open to TL3, TL4 and TL5).
     - No double-booking across locations; shift capacity and minimum team size per location.
 - My Shifts: upcoming and past shifts, add to phone calendar (.ics with a 12-hour reminder), share.
-- Notifications (in-app): assignment, removal, cancellation, approval, new sign-ups, next-day reminders.
+- Notifications (in-app): assignment, removal, cancellation, approval, next-day reminders.
 - Locations: days, time slots, capacity, key persons, congregations, closed dates (closing a day cancels and notifies its bookings).
-- Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from sign-up.
+- Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from the congregation list.
     - Renaming moves its people with it; a congregation people still belong to cannot be removed.
     - The list starts from `js/shared/congregations.js` the first time a database is used.
 - Roles: Volunteer, Location Keyman and Coordinator. Titles within a role give the same access as the role: Location Keyman Assistant (a Location Keyman), Coordinator Assistant and Circuit Overseer (CO) (both coordinators).
@@ -33,7 +33,7 @@ The same code runs in two modes, chosen by `js/config.js`:
 
 ## Data and privacy
 
-- Sign-up records data privacy consent and when it was given, in line with the Data Privacy Act of 2012 (RA 10173).
+- Data privacy (RA 10173): self sign-up used to record consent in the app; now that volunteers are added for them, the notice and consent are not shown in the app (see checklist A5).
 - The S-73 application itself is not collected. It stays on the paper form handled by the elders and circuit overseer; the app only records that it was approved and when.
 - Other volunteers see only a person's first name and last initial, and only on shifts they can see. Contact details, availability and notes are sent only to coordinators and to the key persons of that person's location. The server applies this, not the screens.
 - Key persons' names and mobile numbers are shown to every signed-in volunteer, in the directory.

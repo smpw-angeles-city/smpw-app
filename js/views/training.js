@@ -1,5 +1,5 @@
 // The preparation questions: has the volunteer attended the On-site Training and the SMPW Orientation,
-// and when? Each is Yes or No with an optional date. Asked at sign-up, in the profile, and, until answered,
+// and when? Each is Yes or No with an optional date. Asked in the profile, and, until answered,
 // on the dashboard and in a prompt at app start.
 import { html, openModal, toast, busy, todayISO, fmtDate } from '../utils.js';
 import { store } from '../store.js';
@@ -15,15 +15,15 @@ export function answerLabel(u, key) {
   return a === 'no' ? 'No' : '';
 }
 
-// Fields for the sign-up and volunteer forms. `required` marks them for sign-up.
-export function trainingFields(u, { required = false } = {}) {
+// Fields for the volunteer forms.
+export function trainingFields(u) {
   return html`${PREPARATION.map(({ key, label }) => {
     const a = u[`${key}Attended`] || '';
     return html`
-    <fieldset class="training-fields${a || required ? '' : ' needs-answer'}" data-prep="${key}">
+    <fieldset class="training-fields${a ? '' : ' needs-answer'}" data-prep="${key}">
       <legend>${label}</legend>
       <div class="field">
-        <span class="field-label">Have you attended the ${label}?${required ? ' *' : ''}</span>
+        <span class="field-label">Have you attended the ${label}?</span>
         <div class="radio-row">
           <label class="inline"><input type="radio" name="${key}Attended" value="yes" ${a === 'yes' ? 'checked' : ''}> Yes</label>
           <label class="inline"><input type="radio" name="${key}Attended" value="no" ${a === 'no' ? 'checked' : ''}> No</label>
