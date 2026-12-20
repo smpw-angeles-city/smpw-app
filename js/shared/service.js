@@ -19,7 +19,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
   'availability', 'weekendSat', 'weekendSun', 'birthdate', 'emailNotifications', ...PREPARATION_FIELDS];
-const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes'];
+const MANAGER_FIELDS = ['email', 'status', 's73ApprovedDate', 'notes', 'extraLocationIds'];
 const ADMIN_FIELDS = ['role', 'title', 'locationIds'];
 
 const text = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -29,7 +29,7 @@ const int = (v, min, max, dflt) => (Number.isFinite(Number(v)) ? Math.min(max, M
 function cleanField(k, v) {
   if (k === 'availability') return Object.fromEntries(WEEKDAYS.map((d) => [d, AVAIL.includes(v?.[d]) ? v[d] : 'NA']));
   if (k === 'servingAs') return SERVING.filter((s) => Array.isArray(v) && v.includes(s));
-  if (k === 'locationIds') return list(v);
+  if (k === 'locationIds' || k === 'extraLocationIds') return list(v);
   if (k === 'title') return text(v, 20);
   if (k === 'weekendSat' || k === 'weekendSun') return int(v, 0, 5, 0);
   if (k === 'emailNotifications') return v !== false;
@@ -259,6 +259,10 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     rec.homeLocationId = rec.congregation
       ? homeLocationFor(rec.congregation, locations)
       : (rec.role === 'keyman' ? rec.locationIds?.[0] ?? null : null);
+    // Other locations added for this volunteer personally: only ones that exist, never the home location.
+    const extra = [...new Set(rec.extraLocationIds || [])].filter((id) => id !== rec.homeLocationId && locations.some((l) => l.id === id));
+    if (extra.length && rec.role === 'volunteer') rec.extraLocationIds = extra;
+    else delete rec.extraLocationIds;
   }
 
   async function storePerson(rec, existing, actor) {
@@ -604,7 +608,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       await repo.deleteLocation(loc.id);
       const locations = await repo.listLocations();
       for (const u of users) {
-        if (u.homeLocationId !== loc.id && !(u.locationIds || []).includes(loc.id)) continue;
+        if (u.homeLocationId !== loc.id && !(u.locationIds || []).includes(loc.id) && !(u.extraLocationIds || []).includes(loc.id)) continue;
         const rec = { ...u, locationIds: (u.locationIds || []).filter((id) => id !== loc.id) };
         finishPerson(rec, locations);
         await repo.putUser(rec, u.email || '');

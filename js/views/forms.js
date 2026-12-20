@@ -178,6 +178,14 @@ function approvalFields(u, me) {
           </div>
         </div>
       </div>` : ''}
+      ${(u.role || 'volunteer') === 'volunteer' ? html`
+      <div class="field">
+        <span class="field-label">Also serves at</span>
+        <div class="check-grid">
+          ${store.locations({ includeInactive: true }).filter((l) => !l.openToAll && l.id !== u.homeLocationId).map((l) => html`<label class="inline"><input type="checkbox" name="extraLocationIds" value="${l.id}" ${chk((u.extraLocationIds || []).includes(l.id))}> ${l.name}</label>`)}
+        </div>
+        <small class="muted">For a volunteer qualified for a location their congregation is not assigned to. Its Location Keyman can then schedule them; the home location stays the congregation's.</small>
+      </div>` : ''}
       <label>Notes (visible to Location Keymen only)<textarea name="notes" rows="2">${u.notes || ''}</textarea></label>
     </fieldset>`;
 }
@@ -239,6 +247,7 @@ export function readVolunteerForm(form, mode, existing = null) {
     data.status = get('status') || 'approved';
     data.s73ApprovedDate = get('s73ApprovedDate');
     data.notes = get('notes');
+    data.extraLocationIds = fd.getAll('extraLocationIds');
     if (form.querySelector('select[name=role]')) {
       [data.role, data.title = ''] = get('role').split(':');
       data.locationIds = fd.getAll('locationIds');

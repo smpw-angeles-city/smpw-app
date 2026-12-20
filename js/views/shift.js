@@ -95,7 +95,7 @@ export function openShift(locId, date, slot, onChange) {
     candidates = store.users()
       .filter((u) => u.status === 'approved' && !booked.has(u.id))
       .filter((u) => (u.role === 'volunteer'
-        ? loc.openToAll || u.homeLocationId === locId || store.settings.allowAnyLocation
+        ? loc.openToAll || store.servesAt(u, locId) || store.settings.allowAnyLocation
         : u.locationIds?.includes(locId)))
       .map((u) => ({ u, avail: availableFor(u, date, slot) }))
       .sort((a, b) => (b.avail - a.avail) || a.u.name.localeCompare(b.u.name));

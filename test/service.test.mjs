@@ -244,6 +244,35 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.sync(await as('ana'))).locations.some((l) => l.id === 'tdm'), false, 'inactive locations are hidden from volunteers');
   });
 
+  test(`${name}: a volunteer can be added to another location personally`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    await repo.putUser({ ...(await repo.getUser('admin')), id: 'kc', email: 'kc@example.com', role: 'keyman', locationIds: ['cpm'], homeLocationId: 'cpm' }, '');
+    const shift = { locationId: 'cpm', date: NEXT, slot: SLOT };
+    const sees = async (who, whom) => (await svc.sync(await as(who))).users.find((u) => u.id === whom);
+    assert.equal((await sees('kc', 'ana'))?.mobile, undefined, 'another location\'s volunteer is not in their list');
+    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).error, /other congregations/);
+    assert.equal((await svc.sync(await as('ana'))).locations.length, 3);
+
+    // Volunteers cannot add it themselves; their Location Keyman or a coordinator can.
+    const ana = await repo.getUser('ana');
+    assert.equal((await svc.saveUser(await as('ana'), { user: { ...ana, extraLocationIds: ['cpm'] } })).user.extraLocationIds, undefined);
+    const saved = await svc.saveUser(await as('key'), { user: { ...ana, extraLocationIds: ['cpm', 'tdm', 'nowhere'] } });
+    assert.deepEqual([saved.user.extraLocationIds, saved.user.homeLocationId], [['cpm'], 'tdm'], 'the home location and unknown ones are dropped');
+
+    // The other location's keyman now sees the full record and can schedule them; ana can book there too.
+    assert.equal((await sees('kc', 'ana')).mobile, '0917 000 0000');
+    assert.equal((await svc.book(await as('kc'), { ...shift, userId: 'ana' })).ok, true);
+    assert.equal((await svc.book(await as('ana'), { ...shift, date: addDaysISO(NEXT, 1), userId: 'ana' })).ok, true);
+    assert.equal((await sees('kc', 'ben'))?.mobile, undefined, 'only the one added, not the whole congregation');
+    assert.equal((await repo.getUser('ana')).homeLocationId, 'tdm');
+
+    // Unticking removes it; removing the location clears it.
+    assert.equal((await svc.saveUser(await as('admin'), { user: { ...saved.user, extraLocationIds: [] } })).user.extraLocationIds, undefined);
+    await svc.saveUser(await as('admin'), { user: { ...saved.user, extraLocationIds: ['cpm'] } });
+    assert.equal((await svc.removeLocation(await as('admin'), { locationId: 'cpm' })).ok, true);
+    assert.equal((await repo.getUser('ana')).extraLocationIds, undefined);
+  });
+
   test(`${name}: a weekday can have its own time slots`, async () => {
     const { svc, as, repo } = await world(makeRepo);
     const loc = await repo.getLocation('cpm');

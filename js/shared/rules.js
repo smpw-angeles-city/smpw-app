@@ -77,18 +77,23 @@ export const isManager = (u) => !!u && (u.role === 'admin' || u.role === 'keyman
 export const canManage = (u, locId) =>
   !!u && (u.role === 'admin' || (u.role === 'keyman' && (u.locationIds || []).includes(locId)));
 
+// A volunteer serves at their congregation's location, and at any other location added for them personally
+// (someone qualified for a location their congregation is not assigned to).
+export const servesAt = (user, locId) => !!user && (user.homeLocationId === locId || (user.extraLocationIds || []).includes(locId));
+
 // Locations a volunteer may self-book.
 export const canVolunteerAt = (user, loc, settings) =>
-  !!user && !!loc && (!!loc.openToAll || user.homeLocationId === loc.id || !!settings.allowAnyLocation || user.role !== 'volunteer');
+  !!user && !!loc && (!!loc.openToAll || servesAt(user, loc.id) || !!settings.allowAnyLocation || user.role !== 'volunteer');
 
 // People whose full record a manager may see: coordinators see all; Location Keymen see their locations'
-// congregations, and Location Keymen of an open-to-all location see everyone.
+// congregations and the volunteers added to their locations personally, and Location Keymen of an
+// open-to-all location see everyone.
 export const canSeeVolunteer = (me, u, locations) => {
   if (!me) return false;
   if (me.role === 'admin' || me.id === u.id) return true;
   if (me.role !== 'keyman') return false;
   const mine = me.locationIds || [];
-  return mine.includes(u.homeLocationId) || mine.some((id) => locations.find((l) => l.id === id)?.openToAll);
+  return mine.some((id) => servesAt(u, id) || locations.find((l) => l.id === id)?.openToAll);
 };
 
 // A congregation belongs to the location that lists it; any other congregation goes to the open-to-all location.

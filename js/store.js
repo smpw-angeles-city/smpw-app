@@ -183,6 +183,7 @@ export const store = {
   isManager: rules.isManager,
   roleLabel: rules.roleLabel,
   canManage: rules.canManage,
+  servesAt: rules.servesAt,
   canSeeVolunteer(me, u) { return rules.canSeeVolunteer(me, u, snap.locations); },
 
   // ---------- Bookings ----------

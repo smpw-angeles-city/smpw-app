@@ -39,6 +39,9 @@ const inAgeGroup = (age, group) => {
   return age !== null && age >= lo && age <= hi;
 };
 
+// The other locations added for a volunteer personally, by name.
+const alsoAt = (u) => (u.extraLocationIds || []).map((id) => store.location(id)?.name).filter(Boolean).join(', ');
+
 export function editVolunteer(u, me, onSaved) {
   const isNew = !u?.id;
   const modal = openModal(isNew ? 'Add volunteer' : `Edit ${u.name}`, html`
@@ -84,7 +87,7 @@ export function volunteersView(root, params) {
     .filter((u) => !u.limited)
     .filter((u) => store.canSeeVolunteer(me, u))
     .filter((u) => !f.status || u.status === f.status)
-    .filter((u) => !f.loc || u.homeLocationId === f.loc)
+    .filter((u) => !f.loc || store.servesAt(u, f.loc))
     .filter((u) => inAgeGroup(ageOf(u), f.age))
     .filter((u) => inTraining(u, f.training))
     .filter((u) => !f.q || `${u.name} ${store.congregationLabel(u.congregation)} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
@@ -135,7 +138,7 @@ export function volunteersView(root, params) {
                 <small class="block">${u.mobile || u.email || ''}</small></td>
               <td>${u.congregation ? store.congregationLabel(u.congregation) : '—'}</td>
               <td class="num">${ageOf(u) ?? '—'}${minorTag(u)}</td>
-              <td>${store.location(u.homeLocationId)?.name || '—'}</td>
+              <td>${store.location(u.homeLocationId)?.name || '—'}${alsoAt(u) ? html`<small class="block">also ${alsoAt(u)}</small>` : ''}</td>
               <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
                 ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
               <td><small>${availabilitySummary(u)}</small></td>
@@ -170,7 +173,7 @@ export function volunteersView(root, params) {
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
-      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, store.location(u.homeLocationId)?.name, u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
+      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, [store.location(u.homeLocationId)?.name, alsoAt(u)].filter(Boolean).join('; '), u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
         (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, ...PREPARATION.flatMap(({ key }) => [{ yes: 'Yes', no: 'No' }[u[`${key}Attended`]] || '', u[`${key}Date`] || '']), clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
@@ -203,7 +206,7 @@ export function profileView(root) {
     <div class="card">
       <div class="profile-status">
         <span class="status status-${me.status}">${STATUS_LABEL[me.status] || me.status}</span>
-        <span class="muted">${store.roleLabel(me)}${me.homeLocationId ? ` · Home location: ${store.location(me.homeLocationId)?.name}` : ''}</span>
+        <span class="muted">${store.roleLabel(me)}${me.homeLocationId ? ` · Home location: ${store.location(me.homeLocationId)?.name}` : ''}${alsoAt(me) ? ` · Also serves at: ${alsoAt(me)}` : ''}</span>
       </div>
       ${volunteerForm(me, 'profile', me)}
       <div class="actions"><button class="btn btn-primary" id="save">Save changes</button></div>
