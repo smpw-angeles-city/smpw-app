@@ -28,6 +28,7 @@ Last updated 2026-12-13.
 | A22 | Android builds on GitHub Actions: Actions > Android APK > Run workflow builds the APK and publishes it as a GitHub release with a download link. Until the secrets ANDROID_DEBUG_KEYSTORE (the PC's debug keystore) and GOOGLE_SERVICES_JSON are added (both base64-encoded), the build is a test build: throwaway signing key (uninstall first, e-mail links do not open it) and no push | Open: add the two secrets from the PC |
 | A23 | Android build 2 from GitHub (release android-1.5.0-build2) crashed on opening once signed in: built without google-services.json, and asking the push plugin to register crashes the app when Firebase is not set up. Fixed: an Android build without that file has push switched off (`scripts/build-www.mjs android` writes `push: false` into its config; `js/push.js` reads it). Delete the build 2 release; run the workflow again for a working test build | Fixed in the workflow; not confirmed on a phone |
 | A24 | Version 1.5.1: 1.5.0 plus the fix for Android builds made without the Firebase config (A23). Same steps to release as A21 | Open |
+| A25 | Deploy from GitHub: `.github/workflows/deploy.yml` (Actions > Deploy > Run workflow) builds the API and runs the Terraform stack in zealient.infra.aws. Needs secrets AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (or AWS_DEPLOY_ROLE_ARN), INFRA_DEPLOY_KEY, SMPW_TFVARS and variable TERRAFORM_VERSION (see the top of the file). Not run yet: first run it with "Apply" unticked and read the list of changes | Open |
 
 ## Done
 
