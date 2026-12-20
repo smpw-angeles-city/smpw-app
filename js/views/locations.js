@@ -189,7 +189,8 @@ function editLocation(loc, me) {
       return;
     }
     modal.close();
-    toast('Location saved.', 'success');
+    const changed = [r.moved && `${r.moved} booked shift${r.moved === 1 ? '' : 's'} moved to the new times`, r.cancelled && `${r.cancelled} cancelled`].filter(Boolean);
+    toast(`Location saved.${changed.length ? ` ${changed.join(', ')}; the volunteers were notified.` : ''}`, 'success');
     refresh();
   }));
 }

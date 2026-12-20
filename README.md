@@ -22,7 +22,7 @@ The same code runs in two modes, chosen by `js/config.js`:
     - No double-booking across locations; shift capacity and minimum team size per location.
 - My Shifts: upcoming and past shifts, add to phone calendar (.ics with a 12-hour reminder), share.
 - Notifications (in-app): assignment, removal, cancellation, approval, next-day reminders.
-- Locations: days, time slots, capacity, key persons, congregations, closed dates (closing a day cancels and notifies its bookings).
+- Locations: days, time slots (a weekday can have its own), capacity, key persons, congregations, closed dates (closing a day cancels and notifies its bookings). Changing a location's days or times moves the shifts already booked to the new time and notifies the volunteers, or cancels them when there is no matching time.
 - Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from the congregation list.
     - Renaming moves its people with it; a congregation people still belong to cannot be removed.
     - The list starts from `js/shared/congregations.js` the first time a database is used.

@@ -257,11 +257,31 @@ for (const [name, makeRepo] of backends) {
     assert.match((await svc.book(cy, { locationId: 'cpm', date: NEXT, slot: SLOT, userId: 'dan' })).error, /does not exist on that day/);
     assert.match((await svc.book(cy, { locationId: 'cpm', date: addDaysISO(NEXT, 1), slot: own, userId: 'dan' })).error, /does not exist on that day/);
     assert.equal((await svc.book(cy, { locationId: 'cpm', date: addDaysISO(NEXT, 1), slot: SLOT, userId: 'dan' })).ok, true);
+    // Changing a day's times moves its booked shifts to the overlapping new time and asks for confirmation.
+    const later = addDaysISO(NEXT, 1);
+    for (const slot of ['07:00-09:00', '10:00-12:00']) assert.equal((await svc.book(await as('key'), { locationId: 'cpm', date: later, slot, userId: 'ana' })).ok, false, 'not their location');
+    for (const slot of ['07:00-09:00', '10:00-12:00']) assert.equal((await svc.book(await as('admin'), { locationId: 'cpm', date: later, slot, userId: 'ana' })).ok, true);
+    assert.equal((await svc.book(await as('admin'), { locationId: 'cpm', date: later, slot: '07:00-09:00', userId: 'ben' })).ok, true);
+    const o = dayOfWeek(later);
+    const changed = await svc.saveLocation(await as('admin'), { location: { ...saved.location, capacity: 2, daySlots: { [day]: [own], [o]: ['08:00-12:00', '13:00-17:00'] } } });
+    assert.deepEqual([changed.moved, changed.cancelled], [2, 1], 'ana and ben move; dan (09:00-11:00) finds the new time full');
+    const onDay = (await repo.listBookings(later, later)).map((b) => [b.userId, b.slot]).sort();
+    assert.deepEqual(onDay, [['ana', '08:00-12:00'], ['ben', '08:00-12:00']]);
+    const anaSees = await svc.sync(await as('ana'));
+    assert.equal(anaSees.bookings.find((b) => b.userId === 'ana' && b.date === later).awaiting, true, 'to be confirmed');
+    assert.ok(anaSees.notifications.some((n) => /changed the times at CPM: your shift .* is now 8:00 AM – 12:00 PM \(was 7:00 AM – 9:00 AM\)/.test(n.text)));
+    assert.equal(anaSees.notifications.filter((n) => /changed the times/.test(n.text)).length, 1, 'told once though two old shifts merged');
+    assert.ok((await svc.sync(await as('dan'))).notifications.some((n) => /removed you from CPM .*new time is full/.test(n.text)));
+    assert.deepEqual((await repo.listBookings(NEXT, NEXT)).map((b) => b.slot), [own], 'shifts in times that still exist are untouched');
+    Object.assign(saved.location, changed.location);
+
     // A save that does not mention them (an older app) keeps them; unticking the day drops them.
     const { daySlots, ...older } = saved.location;
-    assert.deepEqual((await svc.saveLocation(await as('admin'), { location: older })).location.daySlots, { [day]: [own] });
+    assert.deepEqual((await svc.saveLocation(await as('admin'), { location: older })).location.daySlots, { [day]: [own], [o]: ['08:00-12:00', '13:00-17:00'] });
     const without = await svc.saveLocation(await as('admin'), { location: { ...saved.location, days: saved.location.days.filter((d) => d !== day) } });
-    assert.deepEqual(without.location.daySlots, {});
+    assert.deepEqual(without.location.daySlots, { [o]: ['08:00-12:00', '13:00-17:00'] });
+    assert.equal(without.cancelled, 1, 'the shift on the unticked day is cancelled');
+    assert.ok((await svc.sync(await as('dan'))).notifications.some((n) => /no longer shifts on this day/.test(n.text)));
   });
 
   test(`${name}: push notifications reach registered phones`, async () => {

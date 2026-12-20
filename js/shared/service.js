@@ -2,10 +2,10 @@
 // The browser demo runs it over localStorage (memory-repo.js); the server runs it over DynamoDB.
 // Each action takes ctx = { actor, email }: the signed-in person's record, or just their verified e-mail
 // when they have no record yet. Permissions are checked here, never in the views.
-import { addDaysISO, isValidDate, isValidSlot, slotStartMs, todayManila, weekStartISO } from './dates.js';
+import { addDaysISO, fmtDate, isValidDate, isValidSlot, slotLabel, slotParts, slotStartMs, toMinutes, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, shiftNeeds, shiftText, unansweredPreparation, validTitle,
+  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
 } from './rules.js';
 import { CONGREGATIONS } from './congregations.js';
 
@@ -176,6 +176,48 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       await notify(b.userId, `${actor.name} removed you from ${shiftText(loc, b.date, b.slot)}.${why}`, 'my-shifts',
         `Removed from shift: ${shiftText(loc, b.date, b.slot)}`);
     }
+  }
+
+  // After a location's days or times change: coming shifts booked in a time that day no longer has move to
+  // the new time that overlaps the old one most, and the volunteer is told and asked to confirm. A shift
+  // with no such time, or whose new time is full, is cancelled and the volunteer told why.
+  async function followTimes(loc, actor) {
+    const now = clock();
+    const [users, coming] = await Promise.all([repo.listUsers(), repo.listBookings(todayManila(now))]);
+    const done = { moved: 0, cancelled: 0 };
+    const overlap = (a, b) => {
+      const [a1, a2] = slotParts(a).map(toMinutes);
+      const [b1, b2] = slotParts(b).map(toMinutes);
+      return Math.min(a2, b2) - Math.max(a1, b1);
+    };
+    for (const b of coming.sort((x, y) => x.id.localeCompare(y.id))) {
+      if (b.locationId !== loc.id || slotStartMs(b.date, b.slot) <= now) continue;
+      const need = shiftNeeds(loc, b.date);
+      const slots = need ? slotsOn(loc, b.date) : [];
+      if (slots.includes(b.slot)) continue;
+      const target = slots.map((s) => [overlap(s, b.slot), s]).filter(([o]) => o > 0).sort((x, y) => y[0] - x[0] || x[1].localeCompare(y[1]))[0]?.[1];
+      const self = b.userId === actor.id;
+      let result = 'none';
+      if (target) {
+        const moved = { locationId: b.locationId, date: b.date, slot: target, userId: b.userId, createdBy: actor.id, createdAt: stamp() };
+        moved.id = bookingId(moved);
+        result = await repo.addBooking(moved, need.capacity);
+      }
+      if (result === 'ok' || result === 'duplicate') {
+        // 'duplicate': two of their old shifts fall into the same new time, and they are on it already.
+        await repo.removeBooking(b);
+        if (result === 'ok') done.moved++;
+        if (result === 'ok' && !self) {
+          await notify(b.userId, `${actor.name} changed the times at ${loc.name}: your shift on ${fmtDate(b.date)} is now ${slotLabel(target)} (was ${slotLabel(b.slot)}). Please confirm it in My Shifts.`,
+            'my-shifts', `Shift time changed: ${shiftText(loc, b.date, target)}`);
+        }
+      } else {
+        const why = !need ? 'There are no longer shifts on this day' : target ? 'The times changed and the new time is full' : 'The times changed';
+        await dropBooking(b, { ...actor, id: '' }, why, { users, loc });
+        done.cancelled++;
+      }
+    }
+    return done;
   }
 
   // Side effects of a status change, run after the record is saved.
@@ -491,7 +533,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       // People of the congregations just ticked or unticked move to their new home location.
       const locations = await repo.listLocations();
       await rehome(locations);
-      return { ok: true, location: rec };
+      return { ok: true, location: rec, ...(await followTimes(rec, actor)) };
     },
 
     // Coordinators add and edit congregations. `locationId` (when given) is the location it belongs to, ''
