@@ -7,6 +7,11 @@ function congregationPicker(chosen) {
   return html`
     <div class="field cong-picker">
       <span class="field-label">Congregations that may join this location</span>
+      <div class="cong-search">
+        <input type="search" data-cong-search placeholder="Search congregations…" aria-label="Search congregations" autocomplete="off" enterkeyhint="search">
+        <small class="muted" data-cong-count></small>
+      </div>
+      <p class="muted" data-cong-none hidden>No congregation matches.</p>
       ${store.sections().map((s) => {
         const list = store.congregations({ includeInactive: true }).filter((c) => c.section === s);
         return html`<fieldset class="cong-section">
@@ -75,14 +80,43 @@ function editLocation(loc, me) {
   const showPicker = () => { picker.hidden = openToAll.checked; };
   openToAll.addEventListener('change', showPicker);
   showPicker();
+  const boxes = [...picker.querySelectorAll('[name=congregations]')];
+  const count = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    picker.querySelector('[data-cong-count]').textContent = `${n} selected`;
+  };
+  // A section's tick shows whether all of its congregations in view are ticked, and ticks those.
+  const inView = (s) => boxes.filter((b) => b.dataset.in === s && !b.closest('label').hidden);
+  const syncSection = (s) => {
+    const shown = inView(s);
+    picker.querySelector(`[data-section="${s}"]`).checked = shown.length > 0 && shown.every((b) => b.checked);
+  };
   picker.addEventListener('change', (e) => {
-    const s = e.target.dataset.section;
-    if (s) picker.querySelectorAll(`[data-in="${s}"]`).forEach((b) => { b.checked = e.target.checked; });
-    else if (e.target.dataset.in) {
-      const all = [...picker.querySelectorAll(`[data-in="${e.target.dataset.in}"]`)];
-      picker.querySelector(`[data-section="${e.target.dataset.in}"]`).checked = all.every((b) => b.checked);
-    }
+    if ('section' in e.target.dataset) inView(e.target.dataset.section).forEach((b) => { b.checked = e.target.checked; });
+    else if ('in' in e.target.dataset) syncSection(e.target.dataset.in);
+    count();
   });
+  count();
+  // Search: shows only the congregations whose name, city or section contains every word typed. Ticks on
+  // hidden ones are kept.
+  const search = picker.querySelector('[data-cong-search]');
+  // The search box stays in view, just under the pop-up's title, while the list scrolls.
+  search.parentElement.style.top = `${modal.el.querySelector('.modal-head')?.offsetHeight || 0}px`;
+  search.addEventListener('input', () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    for (const set of picker.querySelectorAll('.cong-section')) {
+      const s = set.querySelector('[data-section]').dataset.section;
+      for (const b of boxes.filter((x) => x.dataset.in === s)) {
+        const text = `${b.closest('label').textContent} ${b.value} ${s}`.toLowerCase();
+        b.closest('label').hidden = !words.every((w) => text.includes(w));
+      }
+      set.hidden = !inView(s).length;
+      syncSection(s);
+    }
+    picker.querySelector('[data-cong-none]').hidden = boxes.some((b) => !b.closest('label').hidden);
+  });
+  // Enter in the search box must not submit or close anything.
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 
   const save = modal.el.querySelector('[data-save]');
   save.addEventListener('click', () => busy(save, async () => {
