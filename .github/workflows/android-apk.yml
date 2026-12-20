@@ -6,7 +6,7 @@
 #                           Without it the APK is signed with a throwaway key: testers must uninstall the
 #                           current app first, and e-mail links do not open the app.
 #   GOOGLE_SERVICES_JSON    android/app/google-services.json from Firebase, base64-encoded.
-#                           Without it the app gets no push notifications.
+#                           Without it the app is built with push notifications switched off.
 # To base64-encode a file in Git Bash:  base64 -w0 <file>
 name: Android APK
 
@@ -42,11 +42,6 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install and copy the app into the Android project
-        run: |
-          npm ci
-          npm run android:sync
-
       # Prints which of the two are present, never their contents.
       - name: Write the signing key and the Firebase config
         id: secrets
@@ -69,6 +64,13 @@ jobs:
             echo "push=no" >> "$GITHUB_OUTPUT"
             echo "::warning::No GOOGLE_SERVICES_JSON secret: built without push notifications."
           fi
+
+      # After the Firebase config is written: without it, the copy switches push notifications off, because
+      # asking for them would crash the app.
+      - name: Install and copy the app into the Android project
+        run: |
+          npm ci
+          npm run android:sync
 
       - name: Build
         run: cd android && bash ./gradlew assembleDebug --console=plain

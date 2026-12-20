@@ -8,7 +8,7 @@
     "seed": "node backend/scripts/seed.mjs",
     "build:api": "esbuild backend/src/lambda.js --bundle --platform=node --target=node22 --format=esm --external:@aws-sdk/* --outfile=backend/dist/index.mjs",
     "build:www": "node scripts/build-www.mjs",
-    "android:sync": "node scripts/build-www.mjs && cap sync android",
+    "android:sync": "node scripts/build-www.mjs android && cap sync android",
     "ios:sync": "node scripts/build-www.mjs && cap sync ios"
   },
   "devDependencies": {

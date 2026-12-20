@@ -1,9 +1,12 @@
 // Push notifications in the phone app. In a browser this does nothing.
 // The app is not bundled, so the plugin is reached through the object Capacitor puts on the page.
 import { store } from './store.js';
+import { config } from './config.js';
 
 const TOKEN_KEY = 'smpw-app-push-token';
-const plugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.PushNotifications : null);
+// config.push is false in an Android build made without the Firebase config, where asking the plugin to
+// register would crash the app.
+const plugin = () => (config.push !== false && window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.PushNotifications : null);
 let listening = false;
 let registeredFor = ''; // the person this phone's token was last reported for
 
