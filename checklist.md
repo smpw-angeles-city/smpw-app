@@ -22,6 +22,7 @@ Last updated 2026-12-13.
 | A15 | App Store review account appreview@zealient.dev signs in with a password (1.4.1; the only password account, list in `js/auth.js`; password set 2026-12-14). Beta App Review asked for access to all features (Guideline 2.1(a)), so from 1.4.2 that sign-in opens the sample-data demo (every role, fictional people, no live session) instead of live data, which would have exposed volunteers' personal data and let the reviewer message real people. 1.4.2 live 2026-12-14: site deployed, testers' APK https://smpw.zealient.dev/app/smpw-scheduler-1.4.2.apk. Next: TestFlight build, reply to Apple; remove the account and its password path after the App Store review (its live record u-app-reviewer is no longer used) | Open |
 | A16 | No self sign-up: the first screen is sign-in for volunteers a coordinator or Location Keyman has already added (Volunteers > Add volunteer). An e-mail address nobody has added sees "Not added yet" after entering its code; the sign-up form and its API action are removed; a newly added volunteer is e-mailed that they can sign in. Needs a site and API deploy and new app builds | Not released |
 | A17 | Add/Edit location: a search box above the congregation ticks (name, city or section), with a count of how many are selected; it stays in view while the list scrolls. Ticks on congregations hidden by the search are kept | Not released |
+| A18 | Shift Keyman removed: no "Make Shift Keyman" button or tag, no line in the shared team message; its API action is gone. Reports on a duty are read by the writer, the Location Keyman and the coordinators; teammates see each other's first name and last initial only. Marks already stored on old shifts are ignored | Not released |
 
 ## Done
 
@@ -33,5 +34,5 @@ Last updated 2026-12-13.
 | D4 | Android app with push; reminder push received on the emulator |
 | D5 | Special event locations, duty report categories, removing a location |
 | D6 | Domain decided: smpw.zealient.dev stays (the app is the main entry point; the site is a fallback) |
-| D7 | Key persons: they register themselves, then a coordinator makes them Coordinator or Location Keyman (no seed e-mails needed). Shift Keyman is not a role: it is picked per duty by a Location Keyman or Coordinator |
+| D7 | Key persons: they register themselves, then a coordinator makes them Coordinator or Location Keyman (no seed e-mails needed). Shift Keyman was picked per duty by a Location Keyman or Coordinator; removed in A18 |
 | D8 | E-mail reminders and notifications (was A2): reminders at 18:00 Manila, new shifts, removals, cancellations, approval; sign-in codes and notifications from "SMPW Angeles City <SMPW_Angeles_City_No_Reply@zealient.dev>". Tested 2026-12-08: both arrived, not in spam |

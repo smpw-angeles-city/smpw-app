@@ -58,13 +58,10 @@ const publicCard = (u) => ({
   id: u.id, limited: true, role: 'volunteer', firstName: u.firstName || u.name,
   name: u.firstName && u.lastName ? `${u.firstName} ${u.lastName.charAt(0)}.` : u.name,
 });
-// What the Shift Keyman of a duty also gets for the people on it: the full name and the mobile number.
-const withContact = (card, u) => ({ ...card, name: u.name, mobile: u.mobile || '' });
 // A shift someone else put this person on, which they have not yet confirmed. Shifts people book
 // themselves count as confirmed.
 const awaitingConfirmation = (b) => !!b.createdBy && b.createdBy !== b.userId && !b.confirmedAt;
 const CLIENT_PLATFORMS = ['android', 'ios', 'web'];
-const sameShift = (a, b) => a.locationId === b.locationId && a.date === b.date && a.slot === b.slot;
 const staffCard = (u) => ({
   id: u.id, limited: true, role: u.role, title: u.title || '', status: u.status, name: u.name, firstName: u.firstName, lastName: u.lastName,
   locationIds: u.locationIds || [], homeLocationId: u.homeLocationId ?? null, congregation: '',
@@ -168,7 +165,6 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     if (b.userId === actor.id) {
       const me = users.find((u) => u.id === b.userId);
       const tell = new Set(managersOf(users, b.locationId).filter((u) => u.role === 'keyman').map((u) => u.id));
-      for (const x of await repo.listBookings(b.date, b.date)) if (x.lead && sameShift(x, b)) tell.add(x.userId);
       if (b.createdBy && users.some((u) => u.id === b.createdBy)) tell.add(b.createdBy); // whoever assigned it
       tell.delete(actor.id);
       const [verb, title] = declined ? ['declined', 'Shift declined'] : ['cancelled', 'Shift cancelled'];
@@ -268,18 +264,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const staff = isManager(actor);
       const visibleLocs = staff ? locations : locations.filter((l) => l.active !== false);
       const viewable = new Set(visibleLocs.filter((l) => staff || canVolunteerAt(actor, l, settings)).map((l) => l.id));
-      // Duties this person leads as Shift Keyman.
-      const led = inWindow.filter((b) => b.userId === actor.id && b.lead);
-      const leads = (b) => led.some((x) => sameShift(x, b));
       const byId = new Map();
       const known = new Set(locations.map((l) => l.id)); // shifts at a location that was removed are not shown
       for (const b of [...inWindow.filter((x) => viewable.has(x.locationId) || x.userId === actor.id), ...older]) {
         if (!known.has(b.locationId)) continue;
         const out = { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId };
-        if (b.lead) out.lead = true;
         if (awaitingConfirmation(b)) out.awaiting = true;
-        // An experience is read by its writer, the duty's Shift Keyman, the Location Keyman and coordinators.
-        if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId) || leads(b))) {
+        // An experience is read by its writer, the Location Keyman and coordinators.
+        if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId))) {
           out.experience = b.experience;
           out.experienceAt = b.experienceAt || '';
           out.experienceKind = REPORT_KINDS.includes(b.experienceKind) ? b.experienceKind : 'experience';
@@ -288,15 +280,12 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       }
       const bookings = [...byId.values()];
       const onShifts = new Set(bookings.map((b) => b.userId));
-      // The Shift Keyman may call the team of a duty from the day before it until the day after.
-      const recent = addDaysISO(today, -1);
-      const callable = new Set(inWindow.filter((b) => b.date >= recent && leads(b)).map((b) => b.userId));
       const people = [];
       for (const u of users) {
         if (u.id === actor.id) people.push(selfView(u));
         else if (staff && canSeeVolunteer(actor, u, locations)) people.push(u);
-        else if (staff && u.role !== 'volunteer') people.push(callable.has(u.id) ? withContact(staffCard(u), u) : staffCard(u));
-        else if (onShifts.has(u.id)) people.push(callable.has(u.id) ? withContact(publicCard(u), u) : publicCard(u));
+        else if (staff && u.role !== 'volunteer') people.push(staffCard(u));
+        else if (onShifts.has(u.id)) people.push(publicCard(u));
       }
       const readAt = actor.notifReadAt || '';
       return {
@@ -374,25 +363,6 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       return { ok: true };
     },
 
-    // The Location Keyman or a coordinator picks one person on a duty as its Shift Keyman.
-    async setShiftLead({ actor }, { id, lead } = {}) {
-      if (!actor) return fail(NOT_ALLOWED);
-      const booking = await repo.getBooking(String(id || ''));
-      if (!booking) return fail('Booking not found.');
-      if (!canManage(actor, booking.locationId)) return fail(NOT_ALLOWED);
-      if (lead) {
-        for (const x of await repo.listBookings(booking.date, booking.date)) {
-          if (x.lead && x.id !== booking.id && sameShift(x, booking)) await repo.patchBooking(x, { lead: false });
-        }
-      }
-      if (!(await repo.patchBooking(booking, { lead: !!lead }))) return fail('Booking not found.');
-      if (lead && !booking.lead && booking.userId !== actor.id) {
-        const loc = await repo.getLocation(booking.locationId);
-        if (loc) await notify(booking.userId, `${actor.name} made you Shift Keyman for ${shiftText(loc, booking.date, booking.slot)}.`, 'my-shifts');
-      }
-      return { ok: true };
-    },
-
     // A volunteer's report on a duty they served: a notable experience, an incident or a concern.
     // An empty text removes it. An incident is also sent to every coordinator.
     async saveExperience({ actor }, { id, text: input, kind: kindInput } = {}) {
@@ -408,12 +378,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const before = booking.experience ? (booking.experienceKind || 'experience') : '';
       // Tell people once per report, and again if it becomes an incident.
       if (experience && (!before || (kind === 'incident' && before !== 'incident'))) {
-        const [loc, users, day] = await Promise.all([
-          repo.getLocation(booking.locationId), repo.listUsers(), repo.listBookings(booking.date, booking.date),
-        ]);
+        const [loc, users] = await Promise.all([repo.getLocation(booking.locationId), repo.listUsers()]);
         const tell = new Set(managersOf(users, booking.locationId)
           .filter((u) => u.status === 'approved' && (u.role === 'keyman' || kind === 'incident')).map((u) => u.id));
-        for (const x of day) if (x.lead && sameShift(x, booking)) tell.add(x.userId);
         tell.delete(actor.id);
         const what = { experience: 'shared an experience from', incident: 'reported an INCIDENT at', concern: 'raised a concern about' }[kind];
         for (const uid of tell) {

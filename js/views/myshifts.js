@@ -19,7 +19,7 @@ export function myShiftsView(root) {
       <li class="shift-row${isPast ? ' is-past' : ''}${!isPast && b.awaiting ? ' is-awaiting' : ''}">
         <div class="date-badge"><span>${fmtDate(b.date, { month: 'short' })}</span><strong>${fromISO(b.date).getDate()}</strong></div>
         <div class="grow">
-          <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>${b.lead ? html` <span class="tag">Shift Keyman</span>` : ''}${!isPast && b.awaiting ? html` <span class="tag tag-awaiting">Please confirm</span>` : ''}
+          <strong>${fmtDate(b.date, { weekday: 'long' })} · ${slotLabel(b.slot)}</strong>${!isPast && b.awaiting ? html` <span class="tag tag-awaiting">Please confirm</span>` : ''}
           <small>${loc?.name}</small>
           <small>${team.length ? `With ${team.join(', ')}` : 'No partner booked yet'}</small>
         </div>

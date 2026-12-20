@@ -217,7 +217,6 @@ export const store = {
   },
   book: (shift) => change('book', shift),
   cancel: (id, reason = '') => change('cancel', { id, reason }),
-  setShiftLead: (id, lead) => change('setShiftLead', { id, lead }),
   confirmBooking: (id) => change('confirmBooking', { id }),
   saveTraining: (answers) => change('saveTraining', answers),
   declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),

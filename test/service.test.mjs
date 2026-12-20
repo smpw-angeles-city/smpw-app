@@ -512,32 +512,11 @@ for (const [name, makeRepo] of backends) {
     assert.equal(key.lastClient.version, '1.2.0', 'the Location Keyman sees it');
   });
 
-  test(`${name}: shift keyman, experiences and birthdate`, async () => {
+  test(`${name}: experiences and birthdate`, async () => {
     const { svc, as, repo, setNow } = await world(makeRepo);
     const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };
     for (const id of ['ana', 'ben']) assert.equal((await svc.book(await as('key'), { ...shift, userId: id })).ok, true);
     const idOf = (u) => `${NEXT}|tdm|${SLOT}|${u}`;
-
-    // Only the Location Keyman of that location or a coordinator picks the Shift Keyman; one per duty.
-    assert.match((await svc.setShiftLead(await as('ana'), { id: idOf('ana'), lead: true })).error, /permission/);
-    assert.equal((await svc.setShiftLead(await as('key'), { id: idOf('ana'), lead: true })).ok, true);
-    assert.ok((await svc.sync(await as('ana'))).notifications.some((n) => /made you Shift Keyman/.test(n.text)));
-    assert.equal((await svc.setShiftLead(await as('admin'), { id: idOf('ben'), lead: true })).ok, true);
-    const leads = (await repo.listBookings(NEXT, NEXT)).filter((b) => b.lead).map((b) => b.userId);
-    assert.deepEqual(leads, ['ben']);
-
-    // The Shift Keyman sees the team's full names and numbers; an ordinary teammate does not.
-    const seenBy = async (who, whom) => (await svc.sync(await as(who))).users.find((u) => u.id === whom);
-    assert.deepEqual([(await seenBy('ben', 'ana')).name, (await seenBy('ben', 'ana')).mobile], ['ana Santos', '0917 000 0000']);
-    assert.equal((await seenBy('ben', 'ana')).notes, undefined, 'still not the full record');
-    assert.deepEqual([(await seenBy('ana', 'ben')).name, (await seenBy('ana', 'ben')).mobile], ['ben S.', undefined]);
-    assert.equal((await svc.sync(await as('ana'))).bookings.find((b) => b.userId === 'ben').lead, true, 'everyone sees who leads');
-
-    // A cancellation reaches the Shift Keyman as well as the Location Keyman.
-    await repo.putSettings({ selfBooking: true, cancelCutoffHours: 0 });
-    assert.equal((await svc.cancel(await as('ana'), { id: idOf('ana') })).ok, true);
-    assert.ok((await svc.sync(await as('ben'))).notifications.some((n) => /ana Santos cancelled/.test(n.text)));
-    assert.equal((await svc.book(await as('key'), { ...shift, userId: 'ana' })).ok, true);
 
     // Experiences: only the person who served, only once the shift has started.
     assert.match((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: 'x' })).error, /once the shift has started/);
@@ -546,7 +525,8 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: '  A kind conversation.  ' })).ok, true);
     const read = async (who) => (await svc.sync(await as(who))).bookings.find((b) => b.id === idOf('ana'))?.experience;
     assert.equal(await read('ana'), 'A kind conversation.');
-    assert.equal(await read('ben'), 'A kind conversation.', 'the Shift Keyman of that duty');
+    assert.equal(await read('ben'), undefined, 'not a teammate on the same duty');
+    assert.equal(svc.setShiftLead, undefined, 'there is no Shift Keyman');
     assert.equal(await read('key'), 'A kind conversation.', 'the Location Keyman');
     assert.equal(await read('admin'), 'A kind conversation.');
     assert.equal(await read('cora'), undefined, 'not other volunteers');
@@ -559,6 +539,9 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '1990-05-17' } })).ok, true);
     assert.equal((await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '2999-01-01' } })).user.birthdate, '', 'a future date is dropped');
     await svc.saveUser(await as('ana'), { user: { ...ana, birthdate: '1990-05-17' } });
+    const seenBy = async (who, whom) => (await svc.sync(await as(who))).users.find((u) => u.id === whom);
+    // Teammates see each other's first name and last initial only, never the number.
+    assert.deepEqual([(await seenBy('ben', 'ana')).name, (await seenBy('ben', 'ana')).mobile], ['ana S.', undefined]);
     assert.equal((await seenBy('ana', 'ana')).birthdate, '1990-05-17');
     assert.equal((await seenBy('key', 'ana')).birthdate, '1990-05-17');
     assert.equal((await seenBy('admin', 'ana')).birthdate, '1990-05-17');
