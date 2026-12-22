@@ -223,7 +223,8 @@ export const store = {
   confirmBooking: (id) => change('confirmBooking', { id }),
   saveTraining: (answers) => change('saveTraining', answers),
   declineBooking: (id, reason = '') => change('declineBooking', { id, reason }),
-  saveExperience: (id, text, kind) => change('saveExperience', { id, text, kind }),
+  addReport: (id, text, kind) => change('addReport', { id, text, kind }),
+  savePlacements: (id, placements) => change('savePlacements', { id, placements }),
 
   // ---------- Congregations ----------
   // Sorted by circuit section. Coordinators also get each one's number and jwpub.org e-mail.

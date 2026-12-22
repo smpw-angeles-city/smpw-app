@@ -66,6 +66,9 @@ const confirmTag = (b) => (b.awaiting
   ? html` <span class="tag tag-awaiting">Awaiting confirmation</span>`
   : html` <span class="tag tag-confirmed">✓ Confirmed</span>`);
 
+// When a report was sent, shown next to its tag.
+const sentAt = (r) => (r.at ? html` <small class="muted">${new Date(r.at).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>` : '');
+
 export function exportShiftICS(bookings) {
   const events = bookings.map((b) => {
     const loc = store.location(b.locationId);
@@ -87,7 +90,9 @@ export function openShift(locId, date, slot, onChange) {
   const selfBooking = manage || store.settings.selfBooking;
   const canSelfBook = selfBooking && !past && !mine && !full && me.status === 'approved' && store.canVolunteerAt(me, locId);
   const showContacts = manage || !!mine;
-  const shared = team.filter((b) => b.experience && b.userId !== me.id);
+  // Other people's reports and placement counts: the server sends them only to those who may read them.
+  const shared = team.filter((b) => b.userId !== me.id).flatMap((b) => (b.reports || []).map((r) => ({ b, r })));
+  const placed = team.filter((b) => b.userId !== me.id && Number.isInteger(b.placements));
 
   let candidates = [];
   if (manage && !past && !full) {
@@ -132,21 +137,33 @@ export function openShift(locId, date, slot, onChange) {
     ${past ? html`<p class="muted">This shift has already started or finished.</p>` : ''}
     ${past && mine ? html`
       <h3 class="section-title">Your report on this duty</h3>
-      <label>Type
-        <select id="experience-kind">
-          ${REPORT_KINDS.map((k) => html`<option value="${k}" ${(mine.experienceKind || 'experience') === k ? 'selected' : ''}>${REPORT_LABEL[k]}</option>`)}
+      <label>Total placements
+        <span class="assign-row">
+          <input id="placements" type="number" inputmode="numeric" min="0" max="999" step="1" value="${mine.placements ?? ''}" placeholder="0">
+          <button class="btn" data-placements>Save</button>
+        </span></label>
+      <p class="hint">How many publications you placed on this duty.</p>
+      ${mine.reports?.length ? html`
+      <ul class="experience-list">
+        ${mine.reports.map((r) => html`<li><span class="tag tag-${r.kind}">${REPORT_LABEL[r.kind]}</span>${sentAt(r)}
+          <p>${r.text}</p></li>`)}
+      </ul>` : ''}
+      <label>${mine.reports?.length ? 'Add another report' : 'Add a report'}
+        <select id="report-kind">
+          ${REPORT_KINDS.map((k) => html`<option value="${k}">${REPORT_LABEL[k]}</option>`)}
         </select></label>
-      <label>What happened (optional)
-        <textarea id="experience" rows="4" maxlength="2000">${mine.experience || ''}</textarea></label>
-      <p class="hint">Read by your Location Keyman and the coordinators. An incident is sent to the coordinators right away.</p>
-      <div class="actions"><button class="btn btn-primary" data-experience>Save report</button></div>` : ''}
+      <label>What happened
+        <textarea id="report-text" rows="4" maxlength="2000"></textarea></label>
+      <p class="hint">Read by your Location Keyman and the coordinators. An incident is sent to the coordinators right away. A report cannot be changed once sent; you can send another.</p>
+      <div class="actions"><button class="btn btn-primary" data-report>Send report</button></div>` : ''}
     ${shared.length ? html`
       <h3 class="section-title">Reports from this duty</h3>
       <ul class="experience-list">
-        ${shared.map((b) => html`<li><strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
-          <span class="tag tag-${b.experienceKind || 'experience'}">${REPORT_LABEL[b.experienceKind] || REPORT_LABEL.experience}</span>
-          <p>${b.experience}</p></li>`)}
+        ${shared.map(({ b, r }) => html`<li><strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
+          <span class="tag tag-${r.kind}">${REPORT_LABEL[r.kind]}</span>${sentAt(r)}
+          <p>${r.text}</p></li>`)}
       </ul>` : ''}
+    ${placed.length ? html`<p class="hint">Placements reported: ${placed.map((b) => `${store.user(b.userId)?.name || 'Volunteer'} ${b.placements}`).join(', ')}.</p>` : ''}
     ${!selfBooking && !past ? html`<p class="muted">Shifts are arranged by your Location Keyman. Contact them to be scheduled.</p>` : ''}
     ${selfBooking && me.status !== 'approved' ? html`<p class="muted">Your account is awaiting approval, so you cannot book yet.</p>` : ''}
     ${selfBooking && !past && me.status === 'approved' && !store.canVolunteerAt(me, locId) ? html`<p class="muted">This location is served by its assigned congregations.</p>` : ''}
@@ -211,11 +228,20 @@ export function openShift(locId, date, slot, onChange) {
       const r = await store.cancel(b.id);
       if (!r.ok) return failed(r);
       done(self ? 'Your shift was cancelled.' : 'Volunteer removed.');
-    } else if (t.closest('[data-experience]')) {
-      await busy(t.closest('[data-experience]'), async () => {
-        const r = await store.saveExperience(mine.id, modal.el.querySelector('#experience').value, modal.el.querySelector('#experience-kind').value);
+    } else if (t.closest('[data-report]')) {
+      await busy(t.closest('[data-report]'), async () => {
+        const words = modal.el.querySelector('#report-text').value.trim();
+        if (!words) return toast('Write what happened first.', 'error');
+        const r = await store.addReport(mine.id, words, modal.el.querySelector('#report-kind').value);
         if (!r.ok) return failed(r);
-        done('Report saved. Thank you.');
+        done('Report sent. Thank you.');
+      });
+    } else if (t.closest('[data-placements]')) {
+      await busy(t.closest('[data-placements]'), async () => {
+        const r = await store.savePlacements(mine.id, modal.el.querySelector('#placements').value);
+        if (!r.ok) return toast(r.error, 'error');
+        toast('Total placements saved.', 'success');
+        onChange?.();
       });
     } else if (t.closest('[data-share]')) {
       shareText(teamMessage(loc, date, slot));

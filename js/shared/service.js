@@ -5,7 +5,7 @@
 import { addDaysISO, fmtDate, isValidDate, isValidSlot, slotLabel, slotParts, slotStartMs, toMinutes, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
+  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, reportsOf, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
 } from './rules.js';
 import { CONGREGATIONS } from './congregations.js';
 
@@ -15,6 +15,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const AVAIL = ['M', 'A', 'E', 'H', 'F', 'NA'];
 const YES_NO = ['yes', 'no'];
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+// Against spam: the most reports one volunteer can send on one duty. Enforced here only; the app does
+// not show the number.
+const MAX_REPORTS_PER_DUTY = 10;
+const MAX_PLACEMENTS = 999;
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
@@ -157,6 +161,16 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     }
   }
   const managersOf = (users, locId) => users.filter((u) => u.role === 'admin' || canManage(u, locId));
+
+  // The actor's own booking for a duty that has started, or the refusal to return.
+  async function ownStartedDuty(actor, id) {
+    if (!actor) return fail(NOT_ALLOWED);
+    const booking = await repo.getBooking(String(id || ''));
+    if (!booking) return fail('Booking not found.');
+    if (booking.userId !== actor.id) return fail(NOT_ALLOWED);
+    if (slotStartMs(booking.date, booking.slot) > clock()) return fail('You can write a report once the shift has started.');
+    return booking;
+  }
 
   // Removes a booking and tells whoever needs to know.
   async function dropBooking(b, actor, reason, { users, loc }, declined = false) {
@@ -316,11 +330,16 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         if (!known.has(b.locationId)) continue;
         const out = { id: b.id, locationId: b.locationId, date: b.date, slot: b.slot, userId: b.userId };
         if (awaitingConfirmation(b)) out.awaiting = true;
-        // An experience is read by its writer, the Location Keyman and coordinators.
-        if (b.experience && (b.userId === actor.id || canManage(actor, b.locationId))) {
-          out.experience = b.experience;
-          out.experienceAt = b.experienceAt || '';
-          out.experienceKind = REPORT_KINDS.includes(b.experienceKind) ? b.experienceKind : 'experience';
+        // Reports and the placement count are read by their writer, the Location Keyman and coordinators.
+        if (b.userId === actor.id || canManage(actor, b.locationId)) {
+          const reports = reportsOf(b);
+          if (reports.length) {
+            out.reports = reports;
+            // Apps older than 1.6.0 show one report per duty: they get the latest.
+            const last = reports[reports.length - 1];
+            Object.assign(out, { experience: last.text, experienceAt: last.at, experienceKind: last.kind });
+          }
+          if (Number.isInteger(b.placements)) out.placements = b.placements;
         }
         byId.set(b.id, out);
       }
@@ -410,30 +429,43 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     },
 
     // A volunteer's report on a duty they served: a notable experience, an incident or a concern.
-    // An empty text removes it. An incident is also sent to every coordinator.
-    async saveExperience({ actor }, { id, text: input, kind: kindInput } = {}) {
-      if (!actor) return fail(NOT_ALLOWED);
-      const booking = await repo.getBooking(String(id || ''));
-      if (!booking) return fail('Booking not found.');
-      if (booking.userId !== actor.id) return fail(NOT_ALLOWED);
-      if (slotStartMs(booking.date, booking.slot) > clock()) return fail('You can write a report once the shift has started.');
-      const experience = text(input, 2000);
+    // A duty can have several (up to MAX_REPORTS_PER_DUTY); each is kept as sent. An incident is also
+    // sent to every coordinator.
+    async addReport({ actor }, { id, text: input, kind: kindInput } = {}) {
+      const booking = await ownStartedDuty(actor, id);
+      if (booking.error) return booking;
+      const body = text(input, 2000);
+      if (!body) return fail('Write what happened first.');
       const kind = REPORT_KINDS.includes(kindInput) ? kindInput : 'experience';
-      const saved = await repo.patchBooking(booking, { experience, experienceKind: kind, experienceAt: experience ? stamp() : '' });
+      const reports = reportsOf(booking);
+      // The same report sent twice (a double tap, or an older app saving its form again) is kept once.
+      const last = reports[reports.length - 1];
+      if (last && last.text === body && last.kind === kind) return { ok: true };
+      if (reports.length >= MAX_REPORTS_PER_DUTY) return fail('You have sent the most reports allowed for one duty. Please tell your Location Keyman directly.');
+      const saved = await repo.patchBooking(booking, { reports: [...reports, { kind, text: body, at: stamp() }] });
       if (!saved) return fail('Booking not found.');
-      const before = booking.experience ? (booking.experienceKind || 'experience') : '';
-      // Tell people once per report, and again if it becomes an incident.
-      if (experience && (!before || (kind === 'incident' && before !== 'incident'))) {
-        const [loc, users] = await Promise.all([repo.getLocation(booking.locationId), repo.listUsers()]);
-        const tell = new Set(managersOf(users, booking.locationId)
-          .filter((u) => u.status === 'approved' && (u.role === 'keyman' || kind === 'incident')).map((u) => u.id));
-        tell.delete(actor.id);
-        const what = { experience: 'shared an experience from', incident: 'reported an INCIDENT at', concern: 'raised a concern about' }[kind];
-        for (const uid of tell) {
-          await notify(uid, `${actor.name} ${what} ${shiftText(loc, booking.date, booking.slot)}.`,
-            `schedule?loc=${booking.locationId}&week=${weekStartISO(booking.date)}`);
-        }
+      const [loc, users] = await Promise.all([repo.getLocation(booking.locationId), repo.listUsers()]);
+      const tell = new Set(managersOf(users, booking.locationId)
+        .filter((u) => u.status === 'approved' && (u.role === 'keyman' || kind === 'incident')).map((u) => u.id));
+      tell.delete(actor.id);
+      const what = { experience: 'shared an experience from', incident: 'reported an INCIDENT at', concern: 'raised a concern about' }[kind];
+      for (const uid of tell) {
+        await notify(uid, `${actor.name} ${what} ${shiftText(loc, booking.date, booking.slot)}.`,
+          `schedule?loc=${booking.locationId}&week=${weekStartISO(booking.date)}`);
       }
+      return { ok: true };
+    },
+    // The name apps older than 1.6.0 call. They held one report per duty and edited it; from them a
+    // changed text is a further report.
+    saveExperience(ctx, args) { return this.addReport(ctx, args); },
+
+    // How many publications the volunteer placed on a duty they served. Summed per location in Reports.
+    async savePlacements({ actor }, { id, placements } = {}) {
+      const booking = await ownStartedDuty(actor, id);
+      if (booking.error) return booking;
+      const n = placements === '' || placements == null ? NaN : Number(placements);
+      if (!Number.isInteger(n) || n < 0 || n > MAX_PLACEMENTS) return fail(`Enter the total placements as a number from 0 to ${MAX_PLACEMENTS}.`);
+      if (!(await repo.patchBooking(booking, { placements: n }))) return fail('Booking not found.');
       return { ok: true };
     },
 
@@ -515,6 +547,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         name: text(input.name), address: text(input.address), notes: text(input.notes),
         days: [...new Set((Array.isArray(input.days) ? input.days : []).map(Number).filter((d) => d >= 0 && d <= 6))],
         slots, capacity: int(input.capacity, 1, 10, 1), minPerShift: int(input.minPerShift, 1, 10, 1),
+        carts: int(input.carts, 0, 99, 0), // how many carts the location has; 0 when not recorded
         keyPersons: list(input.keyPersons), congregations: [...new Set((Array.isArray(input.congregations) ? input.congregations : []).filter((c) => known.has(c)))], openToAll: !!input.openToAll,
         special: !!input.special,
       };

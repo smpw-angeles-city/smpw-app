@@ -69,6 +69,7 @@ function editLocation(loc, me) {
       <div class="grid-2">
         <label>Publishers per shift (maximum)<input name="capacity" type="number" min="1" max="10" value="${l.capacity}"></label>
         <label>Minimum to staff a cart<input name="minPerShift" type="number" min="1" max="10" value="${l.minPerShift}"></label>
+        <label>Number of carts<input name="carts" type="number" inputmode="numeric" min="0" max="99" value="${l.carts || ''}" placeholder="Not recorded"></label>
       </div>
       <label>Location Keymen (one per line)<textarea name="keyPersons" rows="2">${l.keyPersons.join('\n')}</textarea></label>
       <label class="inline"><input type="checkbox" name="openToAll" ${l.openToAll ? 'checked' : ''}> Open to all congregations</label>
@@ -164,6 +165,7 @@ function editLocation(loc, me) {
       daySlots,
       capacity: Number(fd.get('capacity')) || 1,
       minPerShift: Number(fd.get('minPerShift')) || 1,
+      carts: Number(fd.get('carts')) || 0,
       keyPersons: lines('keyPersons'),
       congregations: fd.getAll('congregations'),
       openToAll: !!fd.get('openToAll'),
@@ -221,6 +223,7 @@ export function locationsView(root) {
             ? WEEK_ORDER.filter((d) => l.days.includes(d)).map((d) => html`<div class="day-times"><strong>${DAY_SHORT[d]}</strong> ${(l.daySlots[d] || l.slots).map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</div>`)
             : l.slots.map((s) => html`<span class="chip">${slotLabel(s)}</span>`)}</dd>
           <dt>Per shift</dt><dd>${l.special ? 'Set for each event date' : `${l.minPerShift}–${l.capacity} publishers`}</dd>
+          ${l.carts ? html`<dt>Carts</dt><dd>${l.carts}</dd>` : ''}
           <dt>Congregations</dt><dd>${l.openToAll ? (l.notes || 'Open to all congregations') : `${l.congregations.length}: ${l.congregations.map((c) => store.congregationLabel(c, { section: false })).join(', ')}`}</dd>
         </dl>
         ${l.special ? html`

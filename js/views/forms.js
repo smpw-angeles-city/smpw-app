@@ -48,18 +48,46 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const middleInitialOf = (u) => (u.middleInitial || u.middleName || '').trim().charAt(0).toUpperCase();
 
 // The congregations shown in the list, grouped by circuit section, plus the person's own if it was since hidden.
-function congregationSelect(value) {
-  const list = store.congregations().concat(value && store.congregation(value)?.active === false ? [store.congregation(value)] : []);
+const congregationChoices = (value) =>
+  store.congregations().concat(value && store.congregation(value)?.active === false ? [store.congregation(value)] : []);
+
+function congregationOptions(list, value, first = 'Select congregation…') {
   const sections = [...new Set(list.map((c) => c.section))];
   return html`
-    <select name="congregation" required>
-      <option value="">Select congregation…</option>
+      <option value="">${first}</option>
       ${value && !store.congregation(value) ? html`<option value="" selected disabled>${value} (not on the list: please choose again)</option>` : ''}
       ${sections.map((s) => html`
         <optgroup label="${s || 'Other'}">
           ${list.filter((c) => c.section === s).map((c) => html`<option value="${c.name}" ${sel(c.name === value)}>${store.congregationLabel(c.name)}</option>`)}
-        </optgroup>`)}
-    </select>`;
+        </optgroup>`)}`;
+}
+
+// A search box above the list: the list is long, and hard to scroll on a phone.
+function congregationSelect(value) {
+  return html`
+    <input type="search" data-cong-search placeholder="Search congregations…" aria-label="Search congregations" autocomplete="off" enterkeyhint="search">
+    <select name="congregation" required>${congregationOptions(congregationChoices(value), value)}</select>`;
+}
+
+// Typing in the search box leaves only the congregations whose name, city or section contains every
+// word typed (the list is rebuilt, because phones ignore hidden options). The one chosen stays listed.
+function bindCongregationSearch(form) {
+  const search = form.querySelector('[data-cong-search]');
+  const select = form.querySelector('select[name=congregation]');
+  if (!search || !select) return;
+  search.addEventListener('input', () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const chosen = select.value;
+    const hits = congregationChoices(chosen)
+      .filter((c) => words.every((w) => `${store.congregationLabel(c.name)} ${c.name} ${c.section}`.toLowerCase().includes(w)));
+    const shown = congregationChoices(chosen).filter((c) => c.name === chosen || hits.includes(c));
+    const first = !words.length ? undefined : hits.length ? `${hits.length} found: select…` : 'No congregation matches';
+    select.innerHTML = String(congregationOptions(shown, chosen, first));
+    // A single match is what they were looking for.
+    if (words.length && hits.length === 1) select.value = hits[0].name;
+  });
+  // Enter in the search box must not submit or close anything.
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 }
 
 function basicsFields(u, mode) {
@@ -207,6 +235,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 
 export function bindVolunteerForm(form) {
   bindTrainingFields(form);
+  bindCongregationSearch(form);
   foldSections(form);
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {

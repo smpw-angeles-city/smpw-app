@@ -1,6 +1,6 @@
 # SMPW checklist
 
-Last updated 2026-12-22.
+Last updated 2026-12-23.
 
 ## Open
 
@@ -29,6 +29,12 @@ Last updated 2026-12-22.
 | A23 | Android build 2 from GitHub (release android-1.5.0-build2) crashed on opening once signed in: built without google-services.json, and asking the push plugin to register crashes the app when Firebase is not set up. Fixed: an Android build without that file has push switched off (`scripts/build-www.mjs android` writes `push: false` into its config; `js/push.js` reads it). Delete the build 2 release; run the workflow again for a working test build | Fixed in the workflow; not confirmed on a phone |
 | A24 | Version 1.5.1: 1.5.0 plus the fix for Android builds made without the Firebase config (A23). Live 2026-12-22: site and API deployed from the PC, testers' APK https://smpw.zealient.dev/app/smpw-scheduler-1.5.1.apk (built on the PC: push on, usual debug key, e-mail links open it), TestFlight build from 2026-12-20. Testers on 1.4.x see errors on the removed sign-up and Shift Keyman buttons until they update. Next: send testers the APK, check Volunteers > App shows 1.5.1 | Live |
 | A25 | Deploy from GitHub: `.github/workflows/deploy.yml` (Actions > Deploy > Run workflow) builds the API and runs the Terraform stack in zealient.infra.aws. Needs secrets AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (or AWS_DEPLOY_ROLE_ARN), INFRA_DEPLOY_KEY, SMPW_TFVARS and variable TERRAFORM_VERSION (see the top of the file). Not run yet: first run it with "Apply" unticked and read the list of changes | Open |
+| A26 | Several reports on one duty (asked by the testers): each report (notable experience, incident, concern) is kept as sent and a volunteer can send another, so a concern no longer replaces an experience. A report cannot be edited once sent. The server refuses more than 10 on one duty per volunteer, against spam; the app does not show the number (`MAX_REPORTS_PER_DUTY` in `js/shared/service.js`). Apps before 1.6.0 keep working: they see the latest report, and saving a changed text adds a report | Not released |
+| A27 | Total placements: a number the volunteer enters in the report after a duty (0 to 999, can be corrected). Reports > Coverage by location has a "Total placements" column and the month's total; the bookings CSV has a Placements column. Read by the volunteer, the Location Keyman and the coordinators | Not released |
+| A28 | Number of carts on a location (Add/Edit location; shown on the location card). Recorded only: it does not change how many volunteers a shift takes | Not released |
+| A29 | Add/Edit volunteer and My Profile: a search box above the congregation list (name, city or section); a single match is selected | Not released |
+| A30 | Push notifications. Android: the GitHub build of 1.5.1 (release android-1.5.1-build4, 30 downloads) has no push, because the GOOGLE_SERVICES_JSON secret is not set (A22); testers who have it must uninstall it and install https://smpw.zealient.dev/app/smpw-scheduler-1.5.1.apk. iPhone: every push has failed since 2026-12-11 with "Invalid APNs credential" from Firebase (API log); check the APNs key's Key ID, Team ID (YDPPUZB2SP) and bundle ID in the Firebase console | Open |
+| A31 | Version 1.6.0: A26 to A29. To release: deploy the site and the API, build the Android APK on the PC, start the TestFlight build | Open |
 
 ## Done
 

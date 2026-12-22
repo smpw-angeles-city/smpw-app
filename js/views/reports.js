@@ -14,16 +14,18 @@ export function reportsView(root, params) {
 
   const rows = locs.map((loc) => {
     const shifts = store.shiftsBetween(loc, from, to);
-    let staffed = 0; let partial = 0; let empty = 0; let hours = 0; let bookings = 0;
+    let staffed = 0; let partial = 0; let empty = 0; let hours = 0; let bookings = 0; let placements = 0;
     for (const s of shifts) {
-      const n = store.shiftTeam(loc.id, s.date, s.slot).length;
+      const team = store.shiftTeam(loc.id, s.date, s.slot);
+      const n = team.length;
+      placements += team.reduce((sum, b) => sum + (b.placements || 0), 0);
       if (n >= s.minPerShift) staffed++;
       else if (n) partial++;
       else empty++;
       bookings += n;
       hours += n * slotHours(s.slot);
     }
-    return { loc, total: shifts.length, staffed, partial, empty, hours, bookings, pct: shifts.length ? Math.round((staffed / shifts.length) * 100) : 0 };
+    return { loc, total: shifts.length, staffed, partial, empty, hours, bookings, placements, pct: shifts.length ? Math.round((staffed / shifts.length) * 100) : 0 };
   });
 
   const locIds = new Set(locs.map((l) => l.id));
@@ -45,10 +47,10 @@ export function reportsView(root, params) {
   const people = [...byPerson.values()].sort((a, b) => b.hours - a.hours);
   // Incidents first, then concerns, then experiences; newest first within each.
   const rank = { incident: 0, concern: 1, experience: 2 };
-  const experiences = monthBookings.filter((b) => b.experience).sort((a, c) =>
-    (rank[a.experienceKind] ?? 2) - (rank[c.experienceKind] ?? 2) || (c.date + c.slot).localeCompare(a.date + a.slot));
+  const experiences = monthBookings.flatMap((b) => (b.reports || []).map((r) => ({ b, r }))).sort((a, c) =>
+    rank[a.r.kind] - rank[c.r.kind] || (c.b.date + c.b.slot).localeCompare(a.b.date + a.b.slot) || c.r.at.localeCompare(a.r.at));
   const congs = [...byCong.values()].sort((a, b) => b.hours - a.hours);
-  const totals = rows.reduce((t, r) => ({ total: t.total + r.total, staffed: t.staffed + r.staffed, hours: t.hours + r.hours }), { total: 0, staffed: 0, hours: 0 });
+  const totals = rows.reduce((t, r) => ({ total: t.total + r.total, staffed: t.staffed + r.staffed, hours: t.hours + r.hours, placements: t.placements + r.placements }), { total: 0, staffed: 0, hours: 0, placements: 0 });
   const monthLabel = fromISO(from).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
 
   root.innerHTML = String(html`
@@ -71,15 +73,15 @@ export function reportsView(root, params) {
       <h2>Coverage by location</h2>
       <div class="table-scroll">
         <table class="data-table">
-          <thead><tr><th>Location</th><th class="num">Shifts</th><th class="num">Staffed</th><th class="num">Short</th><th class="num">Empty</th><th class="num">Hours</th><th style="min-width:160px">Coverage</th></tr></thead>
+          <thead><tr><th>Location</th><th class="num">Shifts</th><th class="num">Staffed</th><th class="num">Short</th><th class="num">Empty</th><th class="num">Hours</th><th class="num">Total placements</th><th style="min-width:160px">Coverage</th></tr></thead>
           <tbody>${rows.map((r) => html`<tr>
             <td><a href="#/schedule?loc=${r.loc.id}&week=${from}">${r.loc.name}</a></td>
-            <td class="num">${r.total}</td><td class="num">${r.staffed}</td><td class="num">${r.partial}</td><td class="num">${r.empty}</td><td class="num">${r.hours}</td>
+            <td class="num">${r.total}</td><td class="num">${r.staffed}</td><td class="num">${r.partial}</td><td class="num">${r.empty}</td><td class="num">${r.hours}</td><td class="num">${r.placements}</td>
             <td><div class="bar-row"><div class="bar"><span style="width:${r.pct}%"></span></div><span class="num">${r.pct}%</span></div></td>
           </tr>`)}</tbody>
         </table>
       </div>
-      <p class="hint">“Staffed” means the shift reached the location's minimum team size. Closed dates are excluded.</p>
+      <p class="hint">“Staffed” means the shift reached the location's minimum team size. Closed dates are excluded. Total placements are what the volunteers entered in their duty reports: ${totals.placements} this month.</p>
     </section>
 
     <div class="grid-2 align-start">
@@ -102,22 +104,22 @@ export function reportsView(root, params) {
     <section class="card">
       <h2>Duty reports</h2>
       ${experiences.length ? html`<ul class="experience-list">
-        ${experiences.map((b) => html`<li>
-          <span class="tag tag-${b.experienceKind || 'experience'}">${REPORT_LABEL[b.experienceKind] || REPORT_LABEL.experience}</span>
+        ${experiences.map(({ b, r }) => html`<li>
+          <span class="tag tag-${r.kind}">${REPORT_LABEL[r.kind]}</span>
           <strong>${store.user(b.userId)?.name || 'Volunteer'}</strong>
           <small class="muted"> · ${store.location(b.locationId)?.name} · ${fmtDate(b.date)} · ${slotLabel(b.slot)}</small>
-          <p>${b.experience}</p>
+          <p>${r.text}</p>
         </li>`)}
       </ul>` : html`<p class="muted">No reports were written this month.</p>`}
     </section>`);
 
   root.querySelector('#month').addEventListener('change', (e) => e.target.value && navigate('reports', { month: e.target.value }));
   root.querySelector('#csv').addEventListener('click', () => {
-    const out = [['Date', 'Day', 'Time', 'Location', 'Publisher', 'Congregation', 'Hours', 'Status']];
+    const out = [['Date', 'Day', 'Time', 'Location', 'Publisher', 'Congregation', 'Hours', 'Status', 'Placements']];
     for (const b of [...monthBookings].sort((a, c) => (a.date + a.slot).localeCompare(c.date + c.slot))) {
       const u = store.user(b.userId);
       out.push([b.date, fmtDate(b.date, { weekday: 'short' }), slotLabel(b.slot), store.location(b.locationId)?.name, u?.name, u?.congregation,
-        slotHours(b.slot), slotStart(b.date, b.slot) <= now ? 'completed' : 'scheduled']);
+        slotHours(b.slot), slotStart(b.date, b.slot) <= now ? 'completed' : 'scheduled', b.placements ?? '']);
     }
     download(`smpw-bookings-${month}.csv`, toCSV(out), 'text/csv');
   });

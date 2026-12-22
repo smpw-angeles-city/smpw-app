@@ -53,6 +53,14 @@ export const roleLabel = (u) =>
 // What a volunteer can report after a duty. An incident also goes to the coordinators.
 export const REPORT_KINDS = ['experience', 'incident', 'concern'];
 export const REPORT_LABEL = { experience: 'Notable experience', incident: 'Incident', concern: 'Concern' };
+// The reports written on a duty, oldest first, as { kind, text, at }. Before version 1.6.0 a duty held
+// one report, stored as experience / experienceKind / experienceAt.
+export const reportsOf = (b) => {
+  const stored = Array.isArray(b?.reports) ? b.reports
+    : b?.experience ? [{ kind: b.experienceKind, text: b.experience, at: b.experienceAt || '' }] : [];
+  return stored.filter((r) => r?.text)
+    .map((r) => ({ kind: REPORT_KINDS.includes(r.kind) ? r.kind : 'experience', text: r.text, at: r.at || '' }));
+};
 
 // How many people a location takes on a date, or null when it has no shifts that day.
 // A regular location runs on fixed weekdays with one team size. A special event (for example a yearly

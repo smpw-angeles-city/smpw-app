@@ -600,8 +600,8 @@ for (const [name, makeRepo] of backends) {
     assert.equal(await read('admin'), 'A kind conversation.');
     assert.equal(await read('cora'), undefined, 'not other volunteers');
     assert.ok((await svc.sync(await as('key'))).notifications.some((n) => /shared an experience/.test(n.text)));
-    assert.equal((await svc.saveExperience(await as('ana'), { id: idOf('ana'), text: '' })).ok, true);
-    assert.equal(await read('key'), undefined, 'an empty text removes it');
+    assert.match((await svc.addReport(await as('ana'), { id: idOf('ana'), text: '  ' })).error, /Write what happened/);
+    assert.equal(await read('key'), 'A kind conversation.', 'a report stays as sent');
 
     // Birthdate: saved by the volunteer, seen by their Location Keyman and coordinators, not by teammates.
     const ana = await repo.getUser('ana');
@@ -673,14 +673,39 @@ for (const [name, makeRepo] of backends) {
     assert.doesNotMatch(await adminNotes(), /ana Santos|ben Santos/, 'coordinators are not notified of experiences or concerns');
     assert.equal((await svc.saveExperience(await as('cora'), { id: bid('cora'), text: 'Someone pushed the cart over.', kind: 'incident' })).ok, true);
     assert.match(await adminNotes(), /cora Santos reported an INCIDENT/);
-    // Changing an existing report to an incident tells them too, once.
-    assert.equal((await svc.saveExperience(await as('ben'), { id: bid('ben'), text: 'The wheel came off.', kind: 'incident' })).ok, true);
-    assert.equal((await svc.saveExperience(await as('ben'), { id: bid('ben'), text: 'The wheel came off again.', kind: 'incident' })).ok, true);
+    // A further report on the same duty is kept next to the first; the same one sent twice is kept once.
+    assert.equal((await svc.addReport(await as('ben'), { id: bid('ben'), text: 'The wheel came off.', kind: 'incident' })).ok, true);
+    assert.equal((await svc.addReport(await as('ben'), { id: bid('ben'), text: 'The wheel came off.', kind: 'incident' })).ok, true);
     assert.equal((await adminNotes()).match(/ben Santos reported an INCIDENT/g).length, 1);
+    const asAdmin = async (u) => (await svc.sync(await as('admin'))).bookings.find((b) => b.id === bid(u));
+    assert.deepEqual((await asAdmin('ben')).reports.map((r) => [r.kind, r.text]), [['concern', 'The cart wheel is loose.'], ['incident', 'The wheel came off.']]);
+    // Apps older than 1.6.0 read one report per duty (the latest) and send theirs under the old name.
     const seen = (await svc.sync(await as('admin'))).bookings.filter((b) => b.experience).map((b) => [b.userId, b.experienceKind]).sort();
     assert.deepEqual(seen, [['ana', 'experience'], ['ben', 'incident'], ['cora', 'incident']]);
     assert.equal((await svc.saveExperience(await as('ana'), { id: bid('ana'), text: 'x', kind: 'nonsense' })).ok, true);
-    assert.equal((await repo.getBooking(bid('ana'))).experienceKind, 'experience');
+    assert.equal((await repo.getBooking(bid('ana'))).reports.at(-1).kind, 'experience');
+    // A report stored before 1.6.0 is the first of the duty's reports.
+    await repo.patchBooking(await repo.getBooking(bid('cora')), { reports: null, experience: 'Old style.', experienceKind: 'concern', experienceAt: '2026-12-09T03:00:00.000Z' });
+    assert.equal((await svc.addReport(await as('cora'), { id: bid('cora'), text: 'And one more.', kind: 'experience' })).ok, true);
+    assert.deepEqual((await asAdmin('cora')).reports.map((r) => [r.kind, r.text]), [['concern', 'Old style.'], ['experience', 'And one more.']]);
+    // Up to ten on one duty; the limit is the server's, against spam.
+    for (let i = 3; i <= 10; i++) assert.equal((await svc.addReport(await as('ana'), { id: bid('ana'), text: `Report ${i}`, kind: 'concern' })).ok, true);
+    assert.match((await svc.addReport(await as('ana'), { id: bid('ana'), text: 'One more', kind: 'concern' })).error, /most reports allowed/);
+    assert.equal((await asAdmin('ana')).reports.length, 10);
+
+    // Total placements: a number the volunteer enters for their own duty, read by those who read reports.
+    assert.match((await svc.savePlacements(await as('ben'), { id: bid('ana'), placements: 3 })).error, /permission/);
+    for (const bad of [-1, 1.5, '', 'many', 1000]) assert.match((await svc.savePlacements(await as('ana'), { id: bid('ana'), placements: bad })).error, /number from 0 to 999/);
+    assert.equal((await svc.savePlacements(await as('ana'), { id: bid('ana'), placements: '4' })).ok, true);
+    assert.equal((await asAdmin('ana')).placements, 4);
+    const asBen = (await svc.sync(await as('ben'))).bookings.find((b) => b.id === bid('ana'));
+    assert.deepEqual([asBen.placements, asBen.reports], [undefined, undefined], 'not a teammate');
+    assert.equal((await svc.savePlacements(await as('ana'), { id: bid('ana'), placements: 0 })).ok, true);
+    assert.equal((await asAdmin('ana')).placements, 0);
+
+    // A location's number of carts.
+    assert.equal((await repo.getLocation(id)).carts, 0, 'not recorded');
+    assert.equal((await svc.saveLocation(await as('admin'), { location: { ...(await repo.getLocation(id)), carts: 3 } })).location.carts, 3);
 
     // Removing an event date cancels what is still to come on it.
     const later = addDaysISO(NEXT, 7);
