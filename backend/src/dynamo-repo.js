@@ -213,6 +213,10 @@ export function createDynamoRepo({ tableName: TableName, client }) {
       }
     },
 
+    async putPhoto(userId, photo) { await put('PHOTO', userId, photo); },
+    async getPhoto(userId) { return get('PHOTO', userId); },
+    async deletePhoto(userId) { await send(DeleteCommand, { Key: { pk: 'PHOTO', sk: userId } }); },
+
     async putDevice(d) { await put(`DEVICE#${d.userId}`, d.token, d); },
     async listDevices(userId) {
       const items = await query({ KeyConditionExpression: 'pk = :pk', ExpressionAttributeValues: { ':pk': `DEVICE#${userId}` } });

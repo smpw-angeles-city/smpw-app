@@ -152,6 +152,9 @@ export async function confirm(code) {
 }
 
 // The Authorization header value for API calls, refreshed when close to expiry. Null when signed out.
+// Throws when the refresh could not be made (no connection, or the sign-in service is busy): the person
+// stays signed in and the call is retried later. Only a refusal of the session itself signs them out.
+const SESSION_ENDED = ['NotAuthorizedException', 'UserNotFoundException'];
 export async function token() {
   if (!session) return null;
   if (dev) return `Dev ${session.email}`;
@@ -159,7 +162,8 @@ export async function token() {
     try {
       const r = await cognito('InitiateAuth', { AuthFlow: 'REFRESH_TOKEN_AUTH', AuthParameters: { REFRESH_TOKEN: session.refreshToken } });
       accept(session.email, r.AuthenticationResult, session.refreshToken);
-    } catch {
+    } catch (e) {
+      if (!SESSION_ENDED.includes(e.code)) throw e;
       save(null);
       return null;
     }

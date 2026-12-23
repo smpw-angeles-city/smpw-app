@@ -18,6 +18,7 @@ const OFFLINE = { ok: false, error: 'Could not reach the server. Check your conn
 let backend = null;
 let snap = EMPTY;
 let usersById = new Map();
+const photos = new Map(); // photos already fetched, by person and photo version
 let congsByName = new Map();
 let teams = new Map(); // "loc|date|slot" -> bookings
 let historyFrom = null; // earliest booking date requested so far
@@ -42,9 +43,10 @@ async function postJson(url, headers, args) {
 const apiBackend = {
   signedIn: () => auth.signedIn(),
   async call(action, args = {}) {
-    const authorization = await auth.token();
-    if (!authorization) return { ok: false, error: 'Please sign in again.', signedOut: true };
     try {
+      // Refreshing the sign-in needs the network too: without it the person stays signed in.
+      const authorization = await auth.token();
+      if (!authorization) return { ok: false, error: 'Please sign in again.', signedOut: true };
       const res = await postJson(`${config.apiUrl}/${action}`, { Authorization: authorization, 'Content-Type': 'application/json' }, args);
       if (res.status === 401) {
         auth.signOut();
@@ -180,6 +182,18 @@ export const store = {
   saveUser: (user) => change('saveUser', { user }),
   removeUser: (userId) => change('removeUser', { userId }),
   setStatus: (userId, status) => change('setStatus', { userId, status }),
+  // A person's photo as a data URL ('' when none), fetched once per version of the photo.
+  async photo(u) {
+    if (!u?.photoAt) return '';
+    const key = `${u.id}|${u.photoAt}`;
+    if (!photos.has(key)) {
+      const r = await backend.call('getPhoto', { userId: u.id });
+      if (!r.ok) return '';
+      photos.set(key, r.photo || '');
+    }
+    return photos.get(key);
+  },
+  savePhoto: (userId, photo) => change('savePhoto', { userId, photo }),
   isManager: rules.isManager,
   roleLabel: rules.roleLabel,
   canManage: rules.canManage,

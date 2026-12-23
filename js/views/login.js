@@ -151,14 +151,12 @@ function bindSignIn(root) {
 }
 
 export function loginView(root) {
-  const places = store.locations().map((l) => l.name);
   root.innerHTML = String(html`
   <div class="auth-page">
     <div class="auth-hero">
       <img src="assets/logo.jpeg" alt="SMPW Angeles City, Pampanga logo" class="auth-logo">
       <h1>SMPW Scheduler</h1>
-      <p>Special Metropolitan Public Witnessing · Angeles City, Pampanga</p>
-      <p class="muted small">Book cart witnessing shifts${places.length ? ` at ${places.join(', ')}` : ''}.</p>
+      <p>Special Metropolitan Public Witnessing<br>Angeles City, Pampanga</p>
     </div>
     ${store.demo ? demoPanel() : store.signedIn() ? notAddedPanel() : signInPanel()}
   </div>`);

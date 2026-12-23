@@ -314,6 +314,26 @@ small { font-size: .8rem; }
 .data-table small { color: var(--muted); }
 .data-table .row-actions { white-space: nowrap; text-align: right; }
 .data-table .row-actions .btn + .btn { margin-left: 4px; }
+/* Volunteers: a person's other details open under their row. */
+.vol-details > td { background: var(--surface-2); }
+/* The arrow that opens them: points down, and up while they are open. */
+.chev-btn { border: 0; background: transparent; padding: 8px 10px; margin-left: 4px; cursor: pointer; border-radius: var(--radius-sm); vertical-align: middle; }
+.chev-btn:hover { background: var(--surface-2); }
+.chev-btn span {
+  display: block; width: 9px; height: 9px; margin-bottom: 4px;
+  border-right: 2px solid var(--brand-700); border-bottom: 2px solid var(--brand-700); transform: rotate(45deg); transition: transform .15s;
+}
+.chev-btn[aria-expanded="true"] span { transform: rotate(-135deg); margin: 4px 0 0; }
+.vol-detail { display: flex; gap: 16px; align-items: flex-start; }
+.vol-detail .facts { flex: 1; margin: 0; grid-template-columns: 150px 1fr; }
+/* A person's photo, passport style. */
+.photo-row { display: flex; gap: 14px; align-items: flex-start; }
+.photo-row .actions { margin-top: 10px; }
+.photo-frame {
+  flex: none; width: 96px; height: 120px; display: grid; place-items: center; text-align: center; overflow: hidden;
+  border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.photo-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .directory td:nth-child(3) { min-width: 280px; }
 
 /* ---------- Forms ---------- */
@@ -370,6 +390,8 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .auth-hero p { color: #d4e5fb; margin: 0 0 18px; max-width: 420px; }
 .auth-hero .muted { color: #b9d4f5; }
 .auth-panel { margin: 32px; align-self: center; max-height: calc(100vh - 64px); overflow-y: auto; }
+/* No box around the sign-in form: it sits on the page, like the header above it. */
+.auth-panel.card { background: transparent; border: 0; box-shadow: none; }
 .auth-panel h3 { margin: 18px 0 8px; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
 .profile-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .profile-pick {

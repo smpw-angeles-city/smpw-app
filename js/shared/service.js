@@ -19,6 +19,9 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
 // not show the number.
 const MAX_REPORTS_PER_DUTY = 10;
 const MAX_PLACEMENTS = 999;
+// A photo arrives as a JPEG data URL, already shrunk by the app (js/views/photo.js) to well under this.
+const PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
+const MAX_PHOTO_CHARS = 200_000;
 
 // What each kind of editor may change on a person's record.
 const PROFILE_FIELDS = ['firstName', 'middleInitial', 'lastName', 'mobile', 'congregation', 'gender', 'servingAs',
@@ -279,6 +282,17 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     else delete rec.extraLocationIds;
   }
 
+  // The person whose photo the actor may read and change: their own, or that of someone they manage.
+  async function photoOwner(actor, userId) {
+    if (!actor) return fail(NOT_ALLOWED);
+    const id = String(userId || actor.id);
+    if (id === actor.id) return actor;
+    const [person, locations] = await Promise.all([repo.getUser(id), repo.listLocations()]);
+    if (!person) return fail('Person not found.');
+    if (!isManager(actor) || !canSeeVolunteer(actor, person, locations)) return fail(NOT_ALLOWED);
+    return person;
+  }
+
   async function storePerson(rec, existing, actor) {
     const r = await repo.putUser(rec, existing?.email || '');
     if (!r.ok) return fail('Another person already uses this e-mail address.');
@@ -469,6 +483,27 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       return { ok: true };
     },
 
+    // A person's photo (passport-size or ID photo). The app shrinks it to a small JPEG before sending; it
+    // is stored apart from the person's record, so the list of people stays light, and fetched one at a
+    // time. Saved by the person or by whoever manages them; an empty photo removes it.
+    async savePhoto({ actor }, { userId, photo } = {}) {
+      const person = await photoOwner(actor, userId);
+      if (person.error) return person;
+      const data = String(photo || '');
+      if (data && (!PHOTO_RE.test(data) || data.length > MAX_PHOTO_CHARS)) return fail('That photo could not be used. Please choose another picture.');
+      if (data) await repo.putPhoto(person.id, data);
+      else await repo.deletePhoto(person.id);
+      // `photoAt` tells the apps that there is a photo, and when it last changed.
+      await repo.putUser({ ...person, photoAt: data ? stamp() : '' }, person.email || '');
+      return { ok: true };
+    },
+    // Read by the same people who may read the rest of the person's details.
+    async getPhoto({ actor }, { userId } = {}) {
+      const person = await photoOwner(actor, userId);
+      if (person.error) return person;
+      return { ok: true, photo: (person.photoAt && await repo.getPhoto(person.id)) || '' };
+    },
+
     // Create or edit a person. Which fields are honoured depends on who is asking.
     async saveUser({ actor }, { user: input } = {}) {
       if (!actor || !input) return fail(NOT_ALLOWED);
@@ -530,6 +565,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
       await repo.deleteNotifications(user.id);
       for (const d of await repo.listDevices(user.id)) await repo.deleteDevice(user.id, d.token);
+      await repo.deletePhoto(user.id);
       await repo.deleteUser(user);
       return { ok: true };
     },

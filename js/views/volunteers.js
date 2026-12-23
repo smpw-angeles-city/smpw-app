@@ -20,6 +20,7 @@ const prepCell = (u) => PREPARATION.map(({ key, label }) => {
   return html`<small class="block">${label.replace('SMPW ', '').replace('On-site ', '')}: ${a === 'No' ? html`<span class="tag tag-awaiting">No</span>` : a || '—'}</small>`;
 });
 import { navigate, refresh } from '../router.js';
+import { showPhoto } from './photo.js';
 import {
   volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
   minorTag, approveAllowed, clientLabel,
@@ -114,7 +115,7 @@ export function volunteersView(root, params) {
         ${Object.entries(STATUS_LABEL).map(([k, v]) => html`<option value="${k}" ${f.status === k ? 'selected' : ''}>${v}</option>`)}
       </select>
       <select name="loc">
-        <option value="">All home locations</option>
+        <option value="">All locations</option>
         ${store.locations().map((l) => html`<option value="${l.id}" ${f.loc === l.id ? 'selected' : ''}>${l.name}</option>`)}
       </select>
       <select name="age">
@@ -128,28 +129,39 @@ export function volunteersView(root, params) {
     </form>
     <p class="muted small">${list.length} ${list.length === 1 ? 'person' : 'people'}</p>
     <div class="table-scroll card flush">
-      <table class="data-table">
-        <thead><tr><th>Name</th><th>Congregation</th><th class="num">Age</th><th>Home location</th><th>Status</th><th>Availability</th><th class="num">Shifts this month</th><th class="num">Upcoming</th><th>Training / Orientation</th><th>App</th><th></th></tr></thead>
+      <table class="data-table vol-table">
+        <thead><tr><th>Name</th><th>Congregation</th><th></th></tr></thead>
         <tbody>
           ${list.map((u) => {
             const s = stats(u);
             return html`<tr>
-              <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${store.roleLabel(u)}</span>` : ''}
+              <td><strong>${u.name}</strong>${u.role !== 'volunteer' ? html` <span class="tag">${store.roleLabel(u)}</span>` : ''}${u.status !== 'approved' ? html` <span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>` : ''}
                 <small class="block">${u.mobile || u.email || ''}</small></td>
               <td>${u.congregation ? store.congregationLabel(u.congregation) : '—'}</td>
-              <td class="num">${ageOf(u) ?? '—'}${minorTag(u)}</td>
-              <td>${store.location(u.homeLocationId)?.name || '—'}${alsoAt(u) ? html`<small class="block">also ${alsoAt(u)}</small>` : ''}</td>
-              <td><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>
-                ${u.status === 'pending' && u.source === 'self' ? html`<small class="block">self sign-up</small>` : ''}</td>
-              <td><small>${availabilitySummary(u)}</small></td>
-              <td class="num">${s.month}</td>
-              <td class="num">${s.upcoming}</td>
-              <td>${prepCell(u)}</td>
-              <td>${clientLabel(u) ? html`${clientLabel(u)}<small class="block">${new Date(u.lastClient.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}</small>` : html`<span class="muted">—</span>`}</td>
               <td class="row-actions">
                 ${u.status === 'pending' ? html`<button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
                   <button class="btn btn-sm" data-decline="${u.id}">Decline</button>` : ''}
                 <button class="btn btn-sm" data-edit="${u.id}">Edit</button>
+                <button class="chev-btn" data-details="${u.id}" aria-expanded="false" aria-label="Show details" title="Details"><span aria-hidden="true"></span></button>
+              </td>
+            </tr>
+            <tr class="vol-details" data-details-for="${u.id}" hidden>
+              <td colspan="3">
+                <div class="vol-detail">
+                  ${u.photoAt ? html`<div class="photo-frame" data-photo-frame><span class="muted small">Loading…</span></div>` : ''}
+                  <dl class="facts">
+                    <dt>Status</dt><dd><span class="status status-${u.status}">${STATUS_LABEL[u.status] || u.status}</span>${u.status === 'pending' && u.source === 'self' ? ' · self sign-up' : ''}</dd>
+                    <dt>Mobile</dt><dd>${u.mobile || '—'}</dd>
+                    <dt>E-mail</dt><dd>${u.email || '—'}</dd>
+                    <dt>Age</dt><dd>${ageOf(u) ?? '—'}${minorTag(u)}</dd>
+                    <dt>Home location</dt><dd>${store.location(u.homeLocationId)?.name || '—'}${alsoAt(u) ? ` · also ${alsoAt(u)}` : ''}</dd>
+                    <dt>Availability</dt><dd>${availabilitySummary(u)}</dd>
+                    <dt>Shifts this month</dt><dd>${s.month}</dd>
+                    <dt>Upcoming shifts</dt><dd>${s.upcoming}</dd>
+                    <dt>Training / Orientation</dt><dd>${prepCell(u)}</dd>
+                    <dt>App</dt><dd>${clientLabel(u) ? `${clientLabel(u)} · last opened ${new Date(u.lastClient.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}` : '—'}</dd>
+                  </dl>
+                </div>
               </td>
             </tr>`;
           })}
@@ -180,6 +192,20 @@ export function volunteersView(root, params) {
   });
   root.querySelector('.data-table').addEventListener('click', async (e) => {
     const t = e.target;
+    // Details: the rest of what is known about the person, under their row.
+    const dt = t.closest('[data-details]');
+    if (dt) {
+      const row = root.querySelector(`[data-details-for="${dt.dataset.details}"]`);
+      row.hidden = !row.hidden;
+      dt.setAttribute('aria-expanded', String(!row.hidden));
+      dt.setAttribute('aria-label', row.hidden ? 'Show details' : 'Hide details');
+      const frame = row.querySelector('[data-photo-frame]');
+      if (frame && !row.hidden && !frame.dataset.loaded) {
+        frame.dataset.loaded = '1';
+        showPhoto(frame, await store.photo(store.user(dt.dataset.details)));
+      }
+      return;
+    }
     const ed = t.closest('[data-edit]');
     if (ed) return editVolunteer(store.user(ed.dataset.edit), me, refresh);
     const ap = t.closest('[data-approve]');

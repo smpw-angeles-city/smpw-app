@@ -112,6 +112,19 @@ export function createMemoryRepo(getDb, onChange = () => {}) {
       done();
     },
 
+    // People's photos, as JPEG data URLs, by person. Data saved before this existed has none yet.
+    async putPhoto(userId, photo) {
+      const db = getDb();
+      db.photos = { ...(db.photos || {}), [userId]: photo };
+      done();
+    },
+    async getPhoto(userId) { return getDb().photos?.[userId] || null; },
+    async deletePhoto(userId) {
+      const db = getDb();
+      if (db.photos) delete db.photos[userId];
+      done();
+    },
+
     // Phones that receive push notifications. Data saved before this existed has no list yet.
     async putDevice(d) {
       const db = getDb();

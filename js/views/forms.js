@@ -4,6 +4,7 @@
 // and circuit overseer, and the app only records that the application was approved and when.
 import { html, todayISO, ageOn, confirmDialog, foldSections, unfoldSections } from '../utils.js';
 import { store } from '../store.js';
+import { photoField, bindPhotoField } from './photo.js';
 import { SERVING, ROLE_CHOICES, validTitle } from '../shared/rules.js';
 import { trainingFields, bindTrainingFields, readTrainingFields } from './training.js';
 
@@ -226,6 +227,7 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
   return html`
   <form id="vol-form" class="form" data-mode="${mode}" novalidate>
     <input type="hidden" name="id" value="${u.id || ''}">
+    ${u.id ? photoField(u) : ''}
     ${basicsFields(u, mode)}
     ${detailFields(u, mode)}
     ${mode === 'manage' ? approvalFields(u, me) : ''}
@@ -236,6 +238,9 @@ export function volunteerForm(u = {}, mode = 'manage', me = null) {
 export function bindVolunteerForm(form) {
   bindTrainingFields(form);
   bindCongregationSearch(form);
+  // A photo is added once the person exists: it is saved on its own, not with the form.
+  const id = form.querySelector('input[name=id]').value;
+  if (id) bindPhotoField(form, store.user(id) || { id });
   foldSections(form);
   const mobile = form.querySelector('input[name=mobile]');
   mobile.addEventListener('blur', () => {
