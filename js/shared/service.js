@@ -85,7 +85,14 @@ const byCongregation = (a, b) => (a.section || '').localeCompare(b.section || ''
 // `push`, when given, delivers a message to phones: push(tokens, { body, link }) resolves to the tokens that
 // no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link }). Without them (the
 // demo) notifications are only shown inside the app.
-export function createService(repo, { clock = () => Date.now(), push = null, mail = null } = {}) {
+// `owners` are the e-mail addresses of the only people who may delete a Coordinator.
+export function createService(repo, { clock = () => Date.now(), push = null, mail = null, owners = [] } = {}) {
+  const ownerEmails = new Set(owners.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
+  const isOwner = (u) => !!u?.email && ownerEmails.has(u.email.toLowerCase());
+  // A Coordinator (not an assistant or the CO), or an owner. Only an owner may delete them or change what
+  // would get round that: role, title, status and e-mail.
+  const isProtected = (u) => isOwner(u) || (u.role === 'admin' && !validTitle(u.role, u.title || ''));
+  const lockedFor = (actor, u) => u.id !== actor.id && !isOwner(actor) && isProtected(u);
   const stamp = () => new Date(clock()).toISOString();
   const getSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await repo.getSettings()) || {}) });
   // A message with a `subject` is also e-mailed, unless the person turned e-mails off in My Profile.
@@ -362,7 +369,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const people = [];
       for (const u of users) {
         if (u.id === actor.id) people.push(selfView(u));
-        else if (staff && canSeeVolunteer(actor, u, locations)) people.push(u);
+        else if (staff && canSeeVolunteer(actor, u, locations)) people.push(lockedFor(actor, u) ? { ...u, locked: true } : u);
         else if (staff && u.role !== 'volunteer') people.push(staffCard(u));
         else if (onShifts.has(u.id)) people.push(publicCard(u));
       }
@@ -533,6 +540,12 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const err = validatePerson(rec, congregations, existing);
       if (err) return fail(err);
       finishPerson(rec, locations);
+      if (existing && lockedFor(actor, existing) && (rec.role !== existing.role || rec.status !== existing.status
+        || rec.title !== validTitle(existing.role, existing.title || '') || (rec.email || '') !== (existing.email || ''))) {
+        return fail('Only the app owners can change a Coordinator\u2019s role, status or e-mail.');
+      }
+      // Nobody else may give a record an owner's address.
+      if (!isOwner(actor) && isOwner(rec) && rec.email !== existing?.email) return fail('That e-mail address is reserved.');
       if (!admin && !self && !canSeeVolunteer(actor, rec, locations)) {
         return fail('That congregation belongs to a location you do not look after. Ask its Location Keyman or a coordinator.');
       }
@@ -550,6 +563,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const allowed = existing.id !== actor.id && canSeeVolunteer(actor, existing, locations) &&
         (actor.role === 'admin' || existing.role === 'volunteer');
       if (!allowed) return fail(NOT_ALLOWED);
+      if (lockedFor(actor, existing)) return fail('Only the app owners can change a Coordinator\u2019s status.');
       const rec = { ...existing, status };
       if (status === 'approved' && existing.status !== 'approved') {
         rec.approvedBy = actor.name;
@@ -562,6 +576,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (actor?.role !== 'admin' || userId === actor.id) return fail(NOT_ALLOWED);
       const user = await repo.getUser(String(userId || ''));
       if (!user) return fail('Person not found.');
+      if (lockedFor(actor, user)) return fail('Only the app owners can delete a Coordinator.');
       for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
       await repo.deleteNotifications(user.id);
       for (const d of await repo.listDevices(user.id)) await repo.deleteDevice(user.id, d.token);

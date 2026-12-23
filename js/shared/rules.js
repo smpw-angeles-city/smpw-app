@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS = {
   cancelCutoffHours: 12, // volunteers cannot self-cancel inside this window
 };
 
-export const SERVING = ['Publisher', 'Regular Pioneer (RP)', 'Elder'];
+export const SERVING = ['Publisher', 'Regular Pioneer (RP)', 'Elder', 'Ministerial Servant (MS)'];
 
 // What a volunteer is asked about their preparation: each is answered Yes or No, with an optional date
 // (many will not remember it). Stored as <key>Attended ('yes' | 'no' | '' until answered) and <key>Date.

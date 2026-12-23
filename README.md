@@ -11,7 +11,7 @@ The same code runs in two modes, chosen by `js/config.js`:
 
 - Sign-in: in the demo, pick any coordinator, key person or volunteer profile to see the app from their point of view. Live, enter an e-mail address and the code sent to it.
 - Volunteers are added by a coordinator or Location Keyman (Volunteers > Add volunteer): name, Philippine mobile number, e-mail and congregation. There is no self sign-up: the sign-in page is only for people already added, and an e-mail address nobody has added is told to ask their Location Keyman or a coordinator. A volunteer added with an e-mail address is e-mailed that they can sign in.
-- Volunteer profile: gender, serving as (Publisher, Regular Pioneer (RP), Elder) and availability, filled in by the volunteer or the Location Keyman.
+- Volunteer profile: gender, serving as (Publisher, Regular Pioneer (RP), Elder, Ministerial Servant (MS)) and availability, filled in by the volunteer or the Location Keyman.
 - Key persons can also add approved volunteers directly.
 - Schedule: weekly grid per location, colour-coded by staffing (full, staffed, needs more, empty).
     - Key persons and coordinators assign and remove volunteers, with a ✓ on people whose availability matches the shift.
@@ -26,7 +26,7 @@ The same code runs in two modes, chosen by `js/config.js`:
 - Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from the congregation list.
     - Renaming moves its people with it; a congregation people still belong to cannot be removed.
     - The list starts from `js/shared/congregations.js` the first time a database is used.
-- Roles: Volunteer, Location Keyman and Coordinator. Titles within a role give the same access as the role: Location Keyman Assistant (a Location Keyman), Coordinator Assistant and Circuit Overseer (CO) (both coordinators).
+- Roles: Volunteer, Location Keyman and Coordinator. Titles within a role give the same access as the role: Location Keyman Assistant (a Location Keyman), Coordinator Assistant and Circuit Overseer (CO) (both coordinators). One exception: only the app owners (`OWNER_EMAILS` on the server, `owner_emails` in Terraform) can delete a Coordinator or change a Coordinator's role, status or e-mail.
 - Reports: monthly coverage per location, hours per publisher and congregation, CSV export, print.
 - Directory: each location with its key persons and their contact numbers.
 - Data: export, import and reset of the sample data (Settings, coordinators only, demo only).

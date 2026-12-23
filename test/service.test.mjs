@@ -70,6 +70,27 @@ const backends = [['memory', memory]];
 if (process.env.DYNAMO_ENDPOINT) backends.push(['dynamodb', dynamo]);
 
 for (const [name, makeRepo] of backends) {
+  test(`${name}: only the owners can delete or demote a Coordinator`, async () => {
+    const { repo, as } = await world(makeRepo);
+    const svc = createService(repo, { clock: () => NOW, owners: ['Owner@example.com'] });
+    const base = { role: 'admin', congregation: '', homeLocationId: null };
+    for (const u of [person('helper', { ...base, title: 'assistant' }), person('owner', { ...base, title: 'assistant' })]) await repo.putUser(u, '');
+    const edit = async (who, changes) => svc.saveUser(await as(who), { user: { id: 'admin', firstName: 'admin', lastName: 'Santos', ...changes } });
+
+    assert.match((await svc.removeUser(await as('helper'), { userId: 'admin' })).error, /app owners/);
+    assert.match((await svc.removeUser(await as('helper'), { userId: 'owner' })).error, /app owners/, 'nor an owner');
+    for (const changes of [{ role: 'volunteer', congregation: MOLAVE }, { title: 'assistant' }, { status: 'inactive' }, { email: 'x@example.com' }]) {
+      assert.match((await edit('helper', changes)).error, /app owners/, JSON.stringify(changes));
+    }
+    assert.match((await svc.setStatus(await as('helper'), { userId: 'admin', status: 'inactive' })).error, /app owners/);
+    assert.equal((await edit('helper', { role: 'admin', title: '', status: 'approved', mobile: '0918 000 0000' })).ok, true, 'other details may be edited');
+    assert.match((await svc.saveUser(await as('helper'), { user: { id: 'ana', firstName: 'ana', lastName: 'Santos', email: 'owner@example.com' } })).error, /reserved|already uses/);
+    assert.equal((await svc.sync(await as('helper'))).users.find((u) => u.id === 'admin').locked, true);
+    assert.equal((await svc.sync(await as('owner'))).users.find((u) => u.id === 'admin').locked, undefined);
+    assert.equal((await svc.removeUser(await as('helper'), { userId: 'ana' })).ok, true, 'volunteers may still be deleted');
+    assert.equal((await svc.removeUser(await as('owner'), { userId: 'admin' })).ok, true);
+  });
+
   test(`${name}: booking rules`, async () => {
     const { svc, as } = await world(makeRepo);
     const shift = { locationId: 'tdm', date: NEXT, slot: SLOT };

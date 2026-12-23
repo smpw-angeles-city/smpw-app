@@ -24,7 +24,7 @@ save();
 // E-mails are printed here instead of sent, so nobody receives mail from development.
 const mail = async (m) => console.log(`[mail] to ${m.to}: ${m.subject}
        ${m.text} (#/${m.link})`);
-const handle = createApi(createMemoryRepo(() => db, save), { mail });
+const handle = createApi(createMemoryRepo(() => db, save), { mail, owners: (process.env.OWNER_EMAILS || '').split(',') });
 
 const CONFIG = `export const config = { mode: 'api', apiUrl: '/api', auth: 'dev', region: '', userPoolClientId: '' };\n`;
 const TYPES = {

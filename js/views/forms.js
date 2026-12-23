@@ -93,7 +93,7 @@ function bindCongregationSearch(form) {
 
 function basicsFields(u, mode) {
   // The e-mail address is the sign-in identity: people cannot change their own, a Location Keyman can.
-  const lockEmail = mode === 'profile';
+  const lockEmail = mode === 'profile' || !!u.locked;
   return html`
     <fieldset>
       <legend>Name</legend>
@@ -113,7 +113,7 @@ function basicsFields(u, mode) {
         </label>
         <label>E-mail address
           <input name="email" type="email" autocomplete="email" placeholder="name@example.com" value="${u.email || ''}" ${lockEmail ? 'readonly' : ''}>
-          <small class="muted">${mode === 'profile' ? 'Used to sign in. Ask your Location Keyman if it needs to change.' : 'The volunteer signs in with this address.'}</small>
+          <small class="muted">${mode === 'profile' ? 'Used to sign in. Ask your Location Keyman if it needs to change.' : u.locked ? 'Only the app owners can change it.' : 'The volunteer signs in with this address.'}</small>
         </label>
       </div>
     </fieldset>
@@ -184,15 +184,20 @@ function approvalFields(u, me) {
     <fieldset>
       <legend>Approval (Location Keyman / coordinator)</legend>
       <div class="grid-2">
-        <label>Status
+        ${u.locked ? html`<div class="field">
+          <span class="field-label">Status</span>
+          <p>${STATUS_LABEL[u.status] || u.status}</p>
+          <input type="hidden" name="status" value="${u.status}">
+        </div>` : html`<label>Status
           <select name="status">
             ${Object.entries(STATUS_LABEL).map(([k, v]) => html`<option value="${k}" ${sel((u.status || 'approved') === k)}>${v}</option>`)}
           </select>
-        </label>
+        </label>`}
         <label>S-73 approved on<input name="s73ApprovedDate" type="date" value="${u.s73ApprovedDate || ''}"></label>
       </div>
       ${u.privacyConsentAt ? html`<p class="hint">Data privacy consent given ${new Date(u.privacyConsentAt).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}.</p>` : ''}
-      ${me?.role === 'admin' ? html`
+      ${u.locked ? html`<p class="hint">Only the app owners can change this person's role, status or e-mail, or delete them.</p>` : ''}
+      ${me?.role === 'admin' && !u.locked ? html`
       <div class="grid-2">
         <label>App role
           <select name="role">

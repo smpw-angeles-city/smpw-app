@@ -17,7 +17,9 @@ const push = process.env.FCM_KEY_PARAMETER
   : null;
 // E-mail is on only when the sending address is configured.
 const mail = process.env.SES_FROM ? createSes({ from: process.env.SES_FROM, siteUrl: process.env.SITE_URL }) : null;
-const handle = createApi(repo, { push, mail });
+// Who may delete a Coordinator. Empty when not configured: then nobody can.
+const owners = (process.env.OWNER_EMAILS || '').split(',');
+const handle = createApi(repo, { push, mail, owners });
 
 const reply = (status, body) => ({
   statusCode: status,

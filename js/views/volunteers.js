@@ -48,7 +48,7 @@ export function editVolunteer(u, me, onSaved) {
   const modal = openModal(isNew ? 'Add volunteer' : `Edit ${u.name}`, html`
     ${volunteerForm(u || { status: 'approved', s73ApprovedDate: todayISO() }, 'manage', me)}
     <div class="actions">
-      ${!isNew && me.role === 'admin' && u.id !== me.id ? html`<button class="btn btn-ghost-danger" data-delete>Delete</button><span class="grow"></span>` : ''}
+      ${!isNew && me.role === 'admin' && u.id !== me.id && !u.locked ? html`<button class="btn btn-ghost-danger" data-delete>Delete</button><span class="grow"></span>` : ''}
       <button class="btn" data-close>Cancel</button>
       <button class="btn btn-primary" data-save>${isNew ? 'Add volunteer' : 'Save changes'}</button>
     </div>`, { wide: true });
