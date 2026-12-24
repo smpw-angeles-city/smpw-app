@@ -294,6 +294,63 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await repo.getUser('ana')).extraLocationIds, undefined);
   });
 
+  test(`${name}: a congregation can be assigned to several locations, all the same`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    await repo.putUser({ ...(await repo.getUser('admin')), id: 'kc', email: 'kc@example.com', role: 'keyman', locationIds: ['cpm'], homeLocationId: 'cpm' }, '');
+    const shift = { locationId: 'cpm', date: NEXT, slot: SLOT };
+    const sees = async (who, whom) => (await svc.sync(await as(who))).users.find((u) => u.id === whom);
+    assert.match((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).error, /other congregations/);
+    assert.equal((await sees('kc', 'ana'))?.mobile, undefined);
+
+    // Ticking the congregation on a second location, on the location's own form, counts as much as the first.
+    const cpm = await repo.getLocation('cpm');
+    assert.equal((await svc.saveLocation(await as('admin'), { location: { ...cpm, congregations: [BAYAN, MOLAVE] } })).ok, true);
+    assert.deepEqual([(await repo.getLocation('tdm')).congregations, (await repo.getLocation('cpm')).congregations], [[MOLAVE], [BAYAN, MOLAVE]]);
+    for (const who of ['key', 'kc']) {
+      assert.equal((await sees(who, 'ana')).mobile, '0917 000 0000', `${who} sees the volunteer`);
+      assert.equal((await sees(who, 'ben')).mobile, '0917 000 0000', `${who} sees the whole congregation`);
+    }
+    assert.equal((await sees('key', 'dan'))?.mobile, undefined, 'the other congregation stays with its one location');
+    assert.equal((await svc.book(await as('ana'), { ...shift, userId: 'ana' })).ok, true, 'books at the second location');
+    assert.equal((await svc.book(await as('ana'), { ...shift, locationId: 'tdm', date: addDaysISO(NEXT, 1), userId: 'ana' })).ok, true, 'and still at the first');
+    assert.equal((await svc.book(await as('kc'), { ...shift, userId: 'ben' })).ok, true, 'the second location\'s keyman schedules them');
+    assert.equal((await svc.setStatus(await as('kc'), { userId: 'pat', status: 'approved' })).ok, true, 'and approves them');
+
+    // The Location Keymen of every one of the locations are told about a missed training.
+    assert.equal((await svc.saveTraining(await as('cora'), { training: { attended: 'no' } })).ok, true);
+    for (const who of ['key', 'kc']) {
+      assert.equal((await svc.sync(await as(who))).notifications.filter((n) => /cora Santos has not attended/.test(n.text)).length, 1, who);
+    }
+
+    // One of the congregation's own locations is not also kept as a personal one.
+    const ana = await repo.getUser('ana');
+    assert.equal((await svc.saveUser(await as('admin'), { user: { ...ana, extraLocationIds: ['cpm', 'tdm'] } })).user.extraLocationIds, undefined);
+
+    // The Congregations page sets all the locations at once: unticking one takes its volunteers off it.
+    const molave = (await svc.sync(await as('admin'))).congregations.find((c) => c.name === MOLAVE);
+    assert.match((await svc.saveCongregation(await as('admin'), { congregation: { ...molave, locationIds: ['cpm', 'nowhere'] } })).error, /Location not found/);
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...molave, locationIds: ['cpm'] } })).ok, true);
+    assert.deepEqual([(await repo.getLocation('tdm')).congregations, (await repo.getLocation('cpm')).congregations], [[], [BAYAN, MOLAVE]]);
+    assert.equal((await sees('key', 'ana'))?.mobile, undefined);
+    assert.match((await svc.book(await as('ana'), { ...shift, locationId: 'tdm', date: addDaysISO(NEXT, 2), userId: 'ana' })).error, /other congregations/);
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...molave, locationIds: ['tdm', 'cpm'] } })).ok, true);
+    assert.equal((await sees('key', 'ana')).mobile, '0917 000 0000');
+
+    // With no location ticked, its volunteers belong to the open-to-all location.
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...molave, locationIds: [] } })).ok, true);
+    assert.equal((await sees('kc', 'ana'))?.mobile, undefined);
+    assert.match((await svc.book(await as('ana'), { ...shift, date: addDaysISO(NEXT, 3), userId: 'ana' })).error, /other congregations/);
+    assert.equal((await svc.book(await as('ana'), { ...shift, locationId: 'ncc', date: addDaysISO(NEXT, 3), userId: 'ana' })).ok, true);
+
+    // An app older than 1.7.0 sends one location, which replaces the others; it reads one location from the record.
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: { ...molave, locationIds: ['tdm', 'cpm'] } })).ok, true);
+    assert.equal((await repo.getUser('ana')).homeLocationId, 'tdm');
+    const { locationIds, ...old } = { ...molave, locationId: 'cpm' };
+    assert.equal((await svc.saveCongregation(await as('admin'), { congregation: old })).ok, true);
+    assert.deepEqual([(await repo.getLocation('tdm')).congregations, (await repo.getLocation('cpm')).congregations], [[], [BAYAN, MOLAVE]]);
+    assert.equal((await repo.getUser('ana')).homeLocationId, 'cpm');
+  });
+
   test(`${name}: a weekday can have its own time slots`, async () => {
     const { svc, as, repo } = await world(makeRepo);
     const loc = await repo.getLocation('cpm');

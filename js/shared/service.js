@@ -5,7 +5,7 @@
 import { addDaysISO, fmtDate, isValidDate, isValidSlot, slotLabel, slotParts, slotStartMs, toMinutes, todayManila, weekStartISO } from './dates.js';
 import {
   DEFAULT_SETTINGS, REPORT_KINDS, REPORT_LABEL, ROLES, SERVING, STATUSES, bookingId, canManage, canSeeVolunteer, canVolunteerAt, checkBook, checkCancel,
-  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, reportsOf, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
+  PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, locationIdsOf, reportsOf, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
 } from './rules.js';
 import { CONGREGATIONS } from './congregations.js';
 
@@ -138,13 +138,17 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     }
     return { fields };
   }
-  // Tells the Location Keymen which preparation a volunteer has newly answered "No" to.
+  // Tells the Location Keymen of each of the volunteer's congregation's locations which preparation the
+  // volunteer has newly answered "No" to.
   async function tellNotAttended(rec, before) {
     const missing = PREPARATION.filter(({ key }) => rec[`${key}Attended`] === 'no' && before?.[`${key}Attended`] !== 'no');
-    if (!missing.length || !rec.homeLocationId) return;
+    if (!missing.length) return;
+    const mine = locationIdsOf(rec, await repo.listLocations());
+    if (!mine.length) return;
     const what = missing.map((p) => `the ${p.label}`).join(' or ');
-    const users = await repo.listUsers();
-    for (const k of managersOf(users, rec.homeLocationId).filter((u) => u.role === 'keyman' && u.status === 'approved' && u.id !== rec.id)) {
+    const keymen = (await repo.listUsers())
+      .filter((u) => u.role === 'keyman' && u.status === 'approved' && u.id !== rec.id && mine.some((id) => canManage(u, id)));
+    for (const k of keymen) {
       await notify(k.id, `${rec.name} has not attended ${what} yet.`, `volunteers?training=${missing[0].key}-no`);
     }
   }
@@ -161,8 +165,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     for (const c of filled) await repo.putCongregation(c);
     return filled.sort(byCongregation);
   }
-  // A person's home location follows from their congregation: after a location's or congregation's list
-  // changes, everyone whose home location moved is updated.
+  // Where a person serves is worked out from their congregation each time it is needed (rules.locationIdsOf).
+  // Apps older than 1.7.0 read one location from the record instead, homeLocationId: after a location's or
+  // congregation's list changes, it is updated on everyone it changed for.
   async function rehome(locations) {
     for (const u of await repo.listUsers()) {
       if (!u.congregation) continue;
@@ -280,11 +285,13 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
   function finishPerson(rec, locations) {
     rec.name = `${rec.firstName} ${rec.lastName}`.trim();
     delete rec.middleName;
+    // For apps older than 1.7.0 (see rehome).
     rec.homeLocationId = rec.congregation
       ? homeLocationFor(rec.congregation, locations)
       : (rec.role === 'keyman' ? rec.locationIds?.[0] ?? null : null);
-    // Other locations added for this volunteer personally: only ones that exist, never the home location.
-    const extra = [...new Set(rec.extraLocationIds || [])].filter((id) => id !== rec.homeLocationId && locations.some((l) => l.id === id));
+    // Other locations added for this volunteer personally: only ones that exist, never one of the congregation's.
+    const mine = locationIdsOf(rec, locations);
+    const extra = [...new Set(rec.extraLocationIds || [])].filter((id) => !mine.includes(id) && locations.some((l) => l.id === id));
     if (extra.length && rec.role === 'volunteer') rec.extraLocationIds = extra;
     else delete rec.extraLocationIds;
   }
@@ -344,7 +351,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       });
       const staff = isManager(actor);
       const visibleLocs = staff ? locations : locations.filter((l) => l.active !== false);
-      const viewable = new Set(visibleLocs.filter((l) => staff || canVolunteerAt(actor, l, settings)).map((l) => l.id));
+      const viewable = new Set(visibleLocs.filter((l) => staff || canVolunteerAt(actor, l, settings, locations)).map((l) => l.id));
       const byId = new Map();
       const known = new Set(locations.map((l) => l.id)); // shifts at a location that was removed are not shown
       for (const b of [...inWindow.filter((x) => viewable.has(x.locationId) || x.userId === actor.id), ...older]) {
@@ -618,14 +625,15 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       if (bad.length) return fail(`Invalid time slot: ${bad.join(', ')}. Use e.g. 07:00-09:00.`);
       if (rec.minPerShift > rec.capacity) return fail('Minimum cannot be more than the maximum.');
       await repo.putLocation(rec);
-      // People of the congregations just ticked or unticked move to their new home location.
+      // For apps older than 1.7.0: the one location they know for the people of the congregations just ticked or unticked.
       const locations = await repo.listLocations();
       await rehome(locations);
       return { ok: true, location: rec, ...(await followTimes(rec, actor)) };
     },
 
-    // Coordinators add and edit congregations. `locationId` (when given) is the location it belongs to, ''
-    // for none: its people then belong to the open-to-all location. Renaming moves everyone with it.
+    // Coordinators add and edit congregations. `locationIds` (when given) are the locations it is assigned
+    // to, all the same; with none, its people belong to the open-to-all location. Apps older than 1.7.0 send
+    // one `locationId` instead ('' for none). Renaming moves everyone with it.
     async saveCongregation({ actor }, { congregation: input } = {}) {
       if (actor?.role !== 'admin' || !input) return fail(NOT_ALLOWED);
       const congregations = await listCongregations();
@@ -642,8 +650,9 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         return fail('A congregation with this name already exists.');
       }
       let locations = await repo.listLocations();
-      const locationId = 'locationId' in input ? String(input.locationId || '') : null;
-      if (locationId && !locations.some((l) => l.id === locationId)) return fail('Location not found.');
+      const assigned = Array.isArray(input.locationIds) ? [...new Set(input.locationIds.map(String))]
+        : 'locationId' in input ? [String(input.locationId || '')].filter(Boolean) : null;
+      if (assigned?.some((id) => !locations.some((l) => l.id === id))) return fail('Location not found.');
       await repo.putCongregation(rec);
       const oldName = existing?.name;
       if (oldName && oldName !== rec.name) {
@@ -653,7 +662,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       }
       locations = locations.map((l) => {
         let list = (l.congregations || []).map((c) => (c === oldName ? rec.name : c));
-        if (locationId !== null) list = list.filter((c) => c !== rec.name).concat(l.id === locationId ? [rec.name] : []);
+        if (assigned) list = list.filter((c) => c !== rec.name).concat(assigned.includes(l.id) ? [rec.name] : []);
         return { ...l, congregations: list, changed: list.join('\n') !== (l.congregations || []).join('\n') };
       });
       for (const { changed, ...l } of locations) if (changed) await repo.putLocation(l);

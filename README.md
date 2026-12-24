@@ -17,13 +17,14 @@ The same code runs in two modes, chosen by `js/config.js`:
     - Key persons and coordinators assign and remove volunteers, with a ✓ on people whose availability matches the shift.
     - Volunteers see the schedule and can cancel their own shifts. They book for themselves only if a coordinator turns that on in Settings; it is off by default.
     - Team list can be shared through the phone's share menu (Messenger, Viber, SMS...) or copied for group chats.
-- Booking rules (Settings): whether volunteers may book for themselves, home-location restriction, weekly shift limit, booking window, self-cancel cut-off.
-    - With self-booking on, volunteers can book their congregation's location and New Clark City (open to TL3, TL4 and TL5).
+- Booking rules (Settings): whether volunteers may book for themselves, restriction to their congregation's locations, weekly shift limit, booking window, self-cancel cut-off.
+    - With self-booking on, volunteers can book their congregation's locations and New Clark City (open to TL3, TL4 and TL5).
     - No double-booking across locations; shift capacity and minimum team size per location.
 - My Shifts: upcoming and past shifts, add to phone calendar (.ics with a 12-hour reminder), share.
 - Notifications (in-app): assignment, removal, cancellation, approval, next-day reminders.
 - Locations: days, time slots (a weekday can have its own), capacity, key persons, congregations, closed dates (closing a day cancels and notifies its bookings). Changing a location's days or times moves the shifts already booked to the new time and notifies the volunteers, or cancels them when there is no matching time.
-- Congregations (coordinators): add, edit, rename and remove congregations, set each one's location, number and e-mail, or hide one from the congregation list.
+- Congregations (coordinators): add, edit, rename and remove congregations, set each one's locations, number and e-mail, or hide one from the congregation list.
+    - A congregation can be assigned to several locations. Its volunteers serve at every one of them, all the same: there is no main or home location. A congregation on no location belongs to the open-to-all location.
     - Renaming moves its people with it; a congregation people still belong to cannot be removed.
     - The list starts from `js/shared/congregations.js` the first time a database is used.
 - Roles: Volunteer, Location Keyman and Coordinator. Titles within a role give the same access as the role: Location Keyman Assistant (a Location Keyman), Coordinator Assistant and Circuit Overseer (CO) (both coordinators). One exception: only the app owners (`OWNER_EMAILS` on the server, `owner_emails` in Terraform) can delete a Coordinator or change a Coordinator's role, status or e-mail.

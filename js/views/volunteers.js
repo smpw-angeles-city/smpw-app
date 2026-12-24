@@ -40,6 +40,8 @@ const inAgeGroup = (age, group) => {
   return age !== null && age >= lo && age <= hi;
 };
 
+// The locations a person belongs to through their congregation, by name.
+const locationNames = (u) => store.congregationLocations(u).map((l) => l.name).join(', ');
 // The other locations added for a volunteer personally, by name.
 const alsoAt = (u) => (u.extraLocationIds || []).map((id) => store.location(id)?.name).filter(Boolean).join(', ');
 
@@ -154,7 +156,7 @@ export function volunteersView(root, params) {
                     <dt>Mobile</dt><dd>${u.mobile || '—'}</dd>
                     <dt>E-mail</dt><dd>${u.email || '—'}</dd>
                     <dt>Age</dt><dd>${ageOf(u) ?? '—'}${minorTag(u)}</dd>
-                    <dt>Home location</dt><dd>${store.location(u.homeLocationId)?.name || '—'}${alsoAt(u) ? ` · also ${alsoAt(u)}` : ''}</dd>
+                    <dt>Locations</dt><dd>${locationNames(u) || '—'}${alsoAt(u) ? ` · also ${alsoAt(u)}` : ''}</dd>
                     <dt>Availability</dt><dd>${availabilitySummary(u)}</dd>
                     <dt>Shifts this month</dt><dd>${s.month}</dd>
                     <dt>Upcoming shifts</dt><dd>${s.upcoming}</dd>
@@ -181,11 +183,11 @@ export function volunteersView(root, params) {
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', async () => {
     await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Home location', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', ...PREPARATION.flatMap((p) => [p.label, `${p.label} date`]), 'App', 'App last opened']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Locations', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', ...PREPARATION.flatMap((p) => [p.label, `${p.label} date`]), 'App', 'App last opened']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
-      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, [store.location(u.homeLocationId)?.name, alsoAt(u)].filter(Boolean).join('; '), u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
+      rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, [locationNames(u), alsoAt(u)].filter(Boolean).join('; '), u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
         (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, ...PREPARATION.flatMap(({ key }) => [{ yes: 'Yes', no: 'No' }[u[`${key}Attended`]] || '', u[`${key}Date`] || '']), clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
@@ -232,7 +234,7 @@ export function profileView(root) {
     <div class="card">
       <div class="profile-status">
         <span class="status status-${me.status}">${STATUS_LABEL[me.status] || me.status}</span>
-        <span class="muted">${store.roleLabel(me)}${me.homeLocationId ? ` · Home location: ${store.location(me.homeLocationId)?.name}` : ''}${alsoAt(me) ? ` · Also serves at: ${alsoAt(me)}` : ''}</span>
+        <span class="muted">${store.roleLabel(me)}${locationNames(me) ? ` · ${store.congregationLocations(me).length > 1 ? 'Locations' : 'Location'}: ${locationNames(me)}` : ''}${alsoAt(me) ? ` · Also serves at: ${alsoAt(me)}` : ''}</span>
       </div>
       ${volunteerForm(me, 'profile', me)}
       <div class="actions"><button class="btn btn-primary" id="save">Save changes</button></div>

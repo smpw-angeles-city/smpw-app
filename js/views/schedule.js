@@ -12,7 +12,7 @@ export function scheduleView(root, params) {
     root.innerHTML = '<div class="card"><p>No locations are available.</p></div>';
     return;
   }
-  const preferred = me.role === 'keyman' ? me.locationIds?.[0] : me.homeLocationId;
+  const preferred = me.role === 'keyman' ? me.locationIds?.[0] : store.congregationLocations(me)[0]?.id;
   const loc = locs.find((l) => l.id === params.loc) || locs.find((l) => l.id === preferred) || locs[0];
   const t = todayISO();
   // A special event has shifts only on its dates: open on the week of the next one.

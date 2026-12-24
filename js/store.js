@@ -173,7 +173,7 @@ export const store = {
   closureOn(locId, date) {
     return this.location(locId)?.closures?.find((c) => c.date === date) || null;
   },
-  canVolunteerAt(user, locId) { return rules.canVolunteerAt(user, this.location(locId), this.settings); },
+  canVolunteerAt(user, locId) { return rules.canVolunteerAt(user, this.location(locId), this.settings, snap.locations); },
   locationsFor(user) { return this.locations().filter((l) => this.canVolunteerAt(user, l.id)); },
 
   // ---------- People ----------
@@ -197,7 +197,9 @@ export const store = {
   isManager: rules.isManager,
   roleLabel: rules.roleLabel,
   canManage: rules.canManage,
-  servesAt: rules.servesAt,
+  servesAt: (u, locId) => rules.servesAt(u, locId, snap.locations),
+  // The locations a person belongs to through their congregation (every one that lists it, all the same).
+  congregationLocations(u) { return rules.locationIdsOf(u, snap.locations).map((id) => this.location(id)).filter(Boolean); },
   canSeeVolunteer(me, u) { return rules.canSeeVolunteer(me, u, snap.locations); },
 
   // ---------- Bookings ----------
@@ -251,8 +253,8 @@ export const store = {
   sections() { return [...new Set(this.congregations({ includeInactive: true }).map((c) => c.section))]; },
   saveCongregation: (congregation) => change('saveCongregation', { congregation }),
   removeCongregation: (congregationId) => change('removeCongregation', { congregationId }),
-  // Which location a congregation belongs to (its people's home location), if any.
-  locationOf(name) { return snap.locations.find((l) => (l.congregations || []).includes(name)) || null; },
+  // The locations a congregation is assigned to: none means its people belong to the open-to-all location.
+  locationsOf(name) { return snap.locations.filter((l) => !l.openToAll && (l.congregations || []).includes(name)); },
 
   // ---------- Notifications ----------
   notifications() { return snap.notifications; },

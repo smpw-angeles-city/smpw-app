@@ -43,7 +43,7 @@ export const demoBackend = {
   },
   profiles: () => db.users.map((u) => ({
     id: u.id, name: u.name, role: u.role, title: u.title || '', status: u.status, congregation: u.congregation,
-    homeLocationId: u.homeLocationId, locationIds: u.locationIds,
+    locationIds: u.locationIds,
   })),
   login(id) {
     memorySession = id;

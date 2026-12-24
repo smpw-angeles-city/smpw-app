@@ -14,7 +14,7 @@ export const congregationId = (name) => `c-${String(name).toLowerCase().replace(
 
 export const DEFAULT_SETTINGS = {
   selfBooking: false, // off: only Location Keymen and coordinators put people on shifts
-  allowAnyLocation: false, // volunteers may only self-book their home location and open-to-all locations
+  allowAnyLocation: false, // volunteers may only self-book their congregation's locations and open-to-all locations
   maxShiftsPerWeek: 4, // per volunteer, self-booking only (0 = no limit)
   bookingWindowDays: 60,
   cancelCutoffHours: 12, // volunteers cannot self-cancel inside this window
@@ -85,13 +85,30 @@ export const isManager = (u) => !!u && (u.role === 'admin' || u.role === 'keyman
 export const canManage = (u, locId) =>
   !!u && (u.role === 'admin' || (u.role === 'keyman' && (u.locationIds || []).includes(locId)));
 
-// A volunteer serves at their congregation's location, and at any other location added for them personally
+// A congregation can be assigned to several locations: it belongs to every location that lists it, all the
+// same, with no main one. A congregation no location lists belongs to the open-to-all location.
+export const locationsFor = (congregation, locations) => {
+  const listed = locations.filter((l) => (l.congregations || []).includes(congregation)).map((l) => l.id);
+  if (listed.length) return listed;
+  const open = locations.find((l) => l.openToAll)?.id;
+  return open ? [open] : [];
+};
+// The locations a person belongs to through their congregation. A Location Keyman without a congregation
+// counts as belonging to the first location they look after.
+export const locationIdsOf = (user, locations) => {
+  if (!user) return [];
+  if (user.congregation) return locationsFor(user.congregation, locations);
+  return user.role === 'keyman' && user.locationIds?.length ? [user.locationIds[0]] : [];
+};
+
+// A volunteer serves at their congregation's locations, and at any other location added for them personally
 // (someone qualified for a location their congregation is not assigned to).
-export const servesAt = (user, locId) => !!user && (user.homeLocationId === locId || (user.extraLocationIds || []).includes(locId));
+export const servesAt = (user, locId, locations) =>
+  !!user && (locationIdsOf(user, locations).includes(locId) || (user.extraLocationIds || []).includes(locId));
 
 // Locations a volunteer may self-book.
-export const canVolunteerAt = (user, loc, settings) =>
-  !!user && !!loc && (!!loc.openToAll || servesAt(user, loc.id) || !!settings.allowAnyLocation || user.role !== 'volunteer');
+export const canVolunteerAt = (user, loc, settings, locations) =>
+  !!user && !!loc && (!!loc.openToAll || servesAt(user, loc.id, locations) || !!settings.allowAnyLocation || user.role !== 'volunteer');
 
 // People whose full record a manager may see: coordinators see all; Location Keymen see their locations'
 // congregations and the volunteers added to their locations personally, and Location Keymen of an
@@ -101,13 +118,12 @@ export const canSeeVolunteer = (me, u, locations) => {
   if (me.role === 'admin' || me.id === u.id) return true;
   if (me.role !== 'keyman') return false;
   const mine = me.locationIds || [];
-  return mine.some((id) => servesAt(u, id) || locations.find((l) => l.id === id)?.openToAll);
+  return mine.some((id) => servesAt(u, id, locations) || locations.find((l) => l.id === id)?.openToAll);
 };
 
-// A congregation belongs to the location that lists it; any other congregation goes to the open-to-all location.
-export const homeLocationFor = (congregation, locations) =>
-  locations.find((l) => (l.congregations || []).includes(congregation))?.id ||
-  locations.find((l) => l.openToAll)?.id || null;
+// Apps older than 1.7.0 know one location per person, stored on the record as homeLocationId: they get the
+// first of the congregation's locations. Nothing else reads it.
+export const homeLocationFor = (congregation, locations) => locationsFor(congregation, locations)[0] ?? null;
 
 export const bookingId = (b) => `${b.date}|${b.locationId}|${b.slot}|${b.userId}`;
 export const shiftText = (loc, date, slot) => `${loc.name} on ${fmtDate(date)} (${slotLabel(slot)})`;
@@ -121,7 +137,7 @@ export function checkBook({ settings, actor, user, loc, date, slot, team, userBo
   if (user.status !== 'approved') return `${user.name} is not yet approved for SMPW.`;
   if (!self && !manage) return 'Only the Location Keyman for this location can assign others.';
   if (self && !manage && !settings.selfBooking) return 'Shifts are arranged by your Location Keyman. Please contact them to be scheduled.';
-  if (self && !manage && !canVolunteerAt(user, loc, settings)) return 'This location is assigned to other congregations.';
+  if (self && !manage && !canVolunteerAt(user, loc, settings, locations)) return 'This location is assigned to other congregations.';
   const need = shiftNeeds(loc, date);
   if (!need) return 'This location is not scheduled on that day.';
   if (!slotsOn(loc, date).includes(slot)) return 'That time slot does not exist on that day.';

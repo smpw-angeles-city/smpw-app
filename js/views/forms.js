@@ -123,7 +123,7 @@ function basicsFields(u, mode) {
       <div class="grid-2">
         <label>Congregation *${congregationSelect(u.congregation)}</label>
       </div>
-      <p class="hint">The congregation determines the home SMPW location. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>
+      <p class="hint">The congregation determines the SMPW locations: every location it is assigned to. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>
     </fieldset>`;
 }
 
@@ -216,9 +216,9 @@ function approvalFields(u, me) {
       <div class="field">
         <span class="field-label">Also serves at</span>
         <div class="check-grid">
-          ${store.locations({ includeInactive: true }).filter((l) => !l.openToAll && l.id !== u.homeLocationId).map((l) => html`<label class="inline"><input type="checkbox" name="extraLocationIds" value="${l.id}" ${chk((u.extraLocationIds || []).includes(l.id))}> ${l.name}</label>`)}
+          ${store.locations({ includeInactive: true }).filter((l) => !l.openToAll && !store.congregationLocations(u).includes(l)).map((l) => html`<label class="inline"><input type="checkbox" name="extraLocationIds" value="${l.id}" ${chk((u.extraLocationIds || []).includes(l.id))}> ${l.name}</label>`)}
         </div>
-        <small class="muted">For a volunteer qualified for a location their congregation is not assigned to. Its Location Keyman can then schedule them; the home location stays the congregation's.</small>
+        <small class="muted">For a volunteer qualified for a location their congregation is not assigned to. Its Location Keyman can then schedule them; the congregation's own locations stay as they are.</small>
       </div>` : ''}
       <label>Notes (visible to Location Keymen only)<textarea name="notes" rows="2">${u.notes || ''}</textarea></label>
     </fieldset>`;

@@ -24,8 +24,14 @@ function shiftRow(b, { showLoc = true } = {}) {
     </li>`;
 }
 
+// "A", "A or B", "A, B or C".
+const listed = (names, last) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${last} ${names[names.length - 1]}` : names[0] || '');
+
 function volunteerDashboard(me) {
   const now = new Date();
+  // The locations of the volunteer's congregation: one or several, all the same.
+  const mine = store.congregationLocations(me);
+  const names = mine.map((l) => l.name);
   const upcoming = store.bookingsForUser(me.id).filter((b) => slotStart(b.date, b.slot) > now);
   const monthStart = todayISO().slice(0, 8) + '01';
   const monthDone = store.bookingsForUser(me.id).filter((b) => b.date >= monthStart && slotStart(b.date, b.slot) <= now);
@@ -59,14 +65,15 @@ function volunteerDashboard(me) {
   const statusCard = me.status === 'pending' ? html`
     <div class="card status-card">
       <h2>Your account is awaiting approval</h2>
-      <p>A Location Keyman for <strong>${store.location(me.homeLocationId)?.name || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
+      <p>A Location Keyman for <strong>${listed(names, 'or') || 'your area'}</strong> will confirm that your S-73 application has been approved by your elders and circuit overseer.
       You will get a notification when your account is approved.</p>
       <p class="muted small">Meanwhile you can look at the schedule.</p>
     </div>` : me.status !== 'approved' ? html`
     <div class="card status-card"><h2>Your account is ${me.status}</h2><p>Please speak with your Location Keyman.</p></div>` : '';
 
-  const home = store.location(me.homeLocationId);
-  const contacts = home?.contacts?.length ? home.contacts : (home?.keyPersons || []).map((name) => ({ name, mobile: '' }));
+  // Each location's Location Keymen, with the location under the name when there are several locations.
+  const contacts = mine.flatMap((l) => (l.contacts?.length ? l.contacts : (l.keyPersons || []).map((name) => ({ name, mobile: '' })))
+    .map((c) => ({ ...c, at: mine.length > 1 ? l.name : '' })));
   const notYet = PREPARATION.filter(({ key }) => me[`${key}Attended`] === 'no').map((p) => `the ${p.label}`);
   const trainingCard = needsTrainingAnswer(me) ? html`
     <div class="card status-card info training-card">
@@ -101,9 +108,9 @@ function volunteerDashboard(me) {
       </section>
       ${selfBooking ? '' : html`<section class="card">
         <div class="card-head"><h2>Your Location Keyman</h2><a href="#/directory">Directory</a></div>
-        <p class="muted">Shifts at ${home?.name || 'your location'} are arranged by your Location Keyman. Contact them to be scheduled or to change a shift.</p>
+        <p class="muted">Shifts at ${listed(names, 'and') || 'your location'} are arranged by ${mine.length > 1 ? 'each location\u2019s' : 'your'} Location Keyman. Contact them to be scheduled or to change a shift.</p>
         <ul class="simple-list">
-          ${contacts.map((c) => html`<li><span class="grow"><strong>${c.name}</strong></span>
+          ${contacts.map((c) => html`<li><span class="grow"><strong>${c.name}</strong>${c.at ? html`<small>${c.at}</small>` : ''}</span>
             ${c.mobile ? html`<a href="tel:${c.mobile.replace(/\s/g, '')}">${c.mobile}</a>` : ''}</li>`)}
         </ul>
       </section>`}

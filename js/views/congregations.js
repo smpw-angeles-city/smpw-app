@@ -1,4 +1,4 @@
-// Congregations, for coordinators: the list a volunteer's congregation is chosen from, which location each belongs to,
+// Congregations, for coordinators: the list a volunteer's congregation is chosen from, which locations each is assigned to,
 // and each one's number and jwpub.org e-mail address.
 import { html, openModal, toast, confirmDialog, busy } from '../utils.js';
 import { store } from '../store.js';
@@ -9,7 +9,7 @@ const membersOf = (name) => store.users().filter((u) => u.congregation === name)
 function editCongregation(c) {
   const isNew = !c;
   const cong = c || { name: '', city: '', section: '', number: '', email: '', active: true };
-  const home = isNew ? null : store.locationOf(cong.name);
+  const assigned = isNew ? [] : store.locationsOf(cong.name);
   const members = isNew ? 0 : membersOf(cong.name);
   const modal = openModal(isNew ? 'Add congregation' : `Edit ${cong.name}`, html`
     <form class="form" id="cong-form" novalidate>
@@ -23,13 +23,13 @@ function editCongregation(c) {
         <label>Congregation number<input name="number" inputmode="numeric" value="${cong.number || ''}"></label>
         <label>E-mail (jwpub.org)<input name="email" type="email" value="${cong.email || ''}"></label>
       </div>
-      <label>SMPW location
-        <select name="locationId">
-          <option value="">None: its volunteers go to the open-to-all location</option>
-          ${store.locations({ includeInactive: true }).filter((l) => !l.openToAll).map((l) => html`<option value="${l.id}" ${home?.id === l.id ? 'selected' : ''}>${l.name}</option>`)}
-        </select>
-        <small class="muted">Its volunteers' home location. Changing it moves them.</small>
-      </label>
+      <div class="field">
+        <span class="field-label">SMPW locations</span>
+        <div class="check-grid">
+          ${store.locations({ includeInactive: true }).filter((l) => !l.openToAll).map((l) => html`<label class="inline"><input type="checkbox" name="locationIds" value="${l.id}" ${assigned.includes(l) ? 'checked' : ''}> ${l.name}</label>`)}
+        </div>
+        <small class="muted">Its volunteers serve at every location ticked, all the same. With none ticked they go to the open-to-all location.</small>
+      </div>
       <label class="inline"><input type="checkbox" name="active" ${cong.active !== false ? 'checked' : ''}> Shown in the congregation list</label>
       ${isNew ? '' : html`<p class="hint">${members ? `${members} ${members === 1 ? 'person belongs' : 'people belong'} to this congregation. Renaming it moves them too.` : 'Nobody belongs to this congregation yet.'}</p>`}
       <p class="form-error" role="alert" hidden></p>
@@ -52,7 +52,7 @@ function editCongregation(c) {
     const get = (k) => String(fd.get(k) ?? '').trim();
     const data = {
       id: cong.id, name: get('name'), city: get('city'), section: get('section'), number: get('number'), email: get('email'),
-      locationId: get('locationId'), active: !!fd.get('active'),
+      locationIds: fd.getAll('locationIds'), active: !!fd.get('active'),
     };
     if (!data.name) return showError('Enter the congregation name.');
     const r = await store.saveCongregation(data);
@@ -84,17 +84,17 @@ export function congregationsView(root) {
       <button class="btn btn-primary" id="add">+ Add congregation</button>
     </div>
     <section class="card">
-      <p class="muted">The congregations volunteers choose from, by circuit section. Each belongs to one SMPW location, its volunteers' home location.
+      <p class="muted">The congregations volunteers choose from, by circuit section. Each is assigned to one or more SMPW locations, where its volunteers serve.
         Numbers and e-mail addresses are for coordinators only, for writing from your jwpub.org account.</p>
       <form class="filters" id="filter"><input name="q" type="search" placeholder="Search congregations" aria-label="Search congregations"></form>
       <div class="table-scroll">
         <table class="data-table cong-table">
-          <thead><tr><th>Section</th><th>Congregation</th><th>City</th><th>Location</th><th class="num">People</th><th class="num">Number</th><th>E-mail</th><th></th></tr></thead>
+          <thead><tr><th>Section</th><th>Congregation</th><th>City</th><th>Locations</th><th class="num">People</th><th class="num">Number</th><th>E-mail</th><th></th></tr></thead>
           <tbody>${list.map((c) => html`<tr>
             <td>${c.section || '—'}</td>
             <td><strong>${c.name.replace(/\s+-\s+.*$/, '')}</strong>${c.active === false ? html` <span class="tag">hidden</span>` : ''}</td>
             <td>${c.city || '—'}</td>
-            <td>${store.locationOf(c.name)?.name || html`<span class="muted">Open-to-all</span>`}</td>
+            <td>${store.locationsOf(c.name).map((l) => l.name).join(', ') || html`<span class="muted">Open-to-all</span>`}</td>
             <td class="num">${membersOf(c.name)}</td>
             <td class="num">${c.number || '—'}</td>
             <td>${c.email ? html`<a href="mailto:${c.email}">${c.email}</a>` : '—'}</td>

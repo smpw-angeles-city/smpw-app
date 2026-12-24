@@ -18,7 +18,7 @@ function demoPanel() {
   const admins = users.filter((u) => u.role === 'admin');
   const keymen = users.filter((u) => u.role === 'keyman');
   const vols = users.filter((u) => u.role === 'volunteer');
-  const sampleVols = store.locations().map((l) => vols.find((v) => v.homeLocationId === l.id && v.status === 'approved')).filter(Boolean);
+  const sampleVols = store.locations().map((l) => vols.find((v) => store.servesAt(v, l.id) && v.status === 'approved')).filter(Boolean);
   const pending = vols.filter((v) => v.status === 'pending');
   return html`
     <div class="auth-panel card">
