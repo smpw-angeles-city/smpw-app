@@ -7,6 +7,15 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// Release signing (Google Play). The key and its passwords are read from a file outside the repository:
+// ~/.smpw/android-signing.properties, or the file named by the environment variable SMPW_SIGNING_FILE.
+// See README, "Google Play release".
+def signingFile = file(System.getenv('SMPW_SIGNING_FILE') ?: "${System.getProperty('user.home')}/.smpw/android-signing.properties")
+def signingProps = new Properties()
+if (signingFile.exists()) signingFile.withReader('UTF-8') { signingProps.load(it) }
+def signingKeys = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
+def signingMissing = signingKeys.findAll { !signingProps.getProperty(it)?.trim() }
+
 android {
     namespace = "dev.zealient.smpw"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -22,13 +31,37 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (signingMissing.isEmpty()) {
+                storeFile file(signingProps.getProperty('storeFile').trim())
+                storePassword signingProps.getProperty('storePassword')
+                keyAlias signingProps.getProperty('keyAlias').trim()
+                keyPassword signingProps.getProperty('keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
+
+// A release is never built unsigned or without push notifications: it stops here and says what is missing.
+tasks.register('checkRelease') {
+    def problems = []
+    if (!signingFile.exists()) problems << "No signing file at ${signingFile}."
+    else if (signingMissing) problems << "${signingFile} has no value for: ${signingMissing.join(', ')}."
+    else if (!file(signingProps.getProperty('storeFile').trim()).exists()) problems << "The key named by storeFile in ${signingFile} does not exist."
+    if (!file('google-services.json').exists()) problems << 'No android/app/google-services.json: the app would have no push notifications.'
+    doLast {
+        if (problems) throw new GradleException("Release build stopped. ${problems.join(' ')} See README, \"Google Play release\".")
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach { dependsOn 'checkRelease' }
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')

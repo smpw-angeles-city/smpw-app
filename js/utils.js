@@ -32,6 +32,10 @@ export function html(strings, ...vals) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+// The privacy notice (links/privacy.html). Always the live address, in a new tab: the phone apps hand it to
+// the phone's browser, so the app stays where it was.
+export const privacyLink = () => html`<p class="privacy-link"><a href="https://smpw.zealient.dev/privacy" target="_blank" rel="noopener">Privacy notice</a></p>`;
+
 // ---------- Dates ----------
 // Shift times and "today" are Asia/Manila whatever the device is set to (shared/dates.js).
 // The Date-based helpers below only do calendar arithmetic for laying out weeks and months.

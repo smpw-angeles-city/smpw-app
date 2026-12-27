@@ -99,7 +99,37 @@ cd android && ./gradlew assembleDebug
 ```
 
 - The debug app is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
-- Not done yet: push notifications, the app icon and splash screen, a signed release build, and the iPhone app.
+
+### Google Play release
+
+Google Play takes a signed bundle (`.aab`). It is signed with the upload key, which stays outside this repository together with its passwords. Google signs what phones receive with its own app signing key.
+
+Once, in PowerShell (keytool asks for a password and your name; keep a copy of the key and the password somewhere safe):
+
+```
+mkdir $HOME\.smpw
+& "C:\Program Files\Android\openjdk\jdk-21.0.8\bin\keytool.exe" -genkeypair -keystore $HOME\.smpw\smpw-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+notepad $HOME\.smpw\android-signing.properties
+```
+
+The file `android-signing.properties` has four lines. Use `/` in the path, and write a `\` in a password as `\\`. Both passwords are the one typed above:
+
+```
+storeFile=C:/Users/<you>/.smpw/smpw-upload.jks
+storePassword=
+keyAlias=upload
+keyPassword=
+```
+
+For each release:
+
+- Raise the version in `js/version.js`: Google Play refuses a version code it already has.
+- Run `npm run android:sync`, then `cd android && ./gradlew bundleRelease`. The build stops with the reason when the signing file, the key or `google-services.json` is missing.
+- Upload `android/app/build/outputs/bundle/release/app-release.aab`.
+
+To keep the signing file elsewhere, name it in the environment variable `SMPW_SIGNING_FILE`.
+
+E-mail links open the Play version only after the SHA-256 fingerprint of Google's app signing key (Play Console, Play app signing page) is added to `links/assetlinks.json` and the site is deployed. The debug fingerprint stays for the testers' APK. A phone with the testers' APK must uninstall it before installing from Google Play, because the two are signed with different keys.
 
 ## Code layout
 

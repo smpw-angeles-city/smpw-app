@@ -1,4 +1,4 @@
-import { html, toast, busy } from '../utils.js';
+import { html, toast, busy, privacyLink } from '../utils.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
 
@@ -158,7 +158,10 @@ export function loginView(root) {
       <h1>SMPW Scheduler</h1>
       <p>Special Metropolitan Public Witnessing<br>Angeles City, Pampanga</p>
     </div>
-    ${store.demo ? demoPanel() : store.signedIn() ? notAddedPanel() : signInPanel()}
+    <div class="auth-side">
+      ${store.demo ? demoPanel() : store.signedIn() ? notAddedPanel() : signInPanel()}
+      ${privacyLink()}
+    </div>
   </div>`);
 
   if (!store.demo && store.signedIn()) {

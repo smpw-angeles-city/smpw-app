@@ -1,4 +1,4 @@
-import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn, privacyLink } from '../utils.js';
 import { store } from '../store.js';
 import { answerLabel } from './training.js';
 import { PREPARATION } from '../shared/rules.js';
@@ -238,7 +238,8 @@ export function profileView(root) {
       </div>
       ${volunteerForm(me, 'profile', me)}
       <div class="actions"><button class="btn btn-primary" id="save">Save changes</button></div>
-    </div>`);
+    </div>
+    ${privacyLink()}`);
   const form = root.querySelector('#vol-form');
   bindVolunteerForm(form);
   const save = root.querySelector('#save');

@@ -389,7 +389,9 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
 .auth-hero h1 { font-size: 2rem; margin-bottom: 4px; }
 .auth-hero p { color: #d4e5fb; margin: 0 0 18px; max-width: 420px; }
 .auth-hero .muted { color: #b9d4f5; }
-.auth-panel { margin: 32px; align-self: center; max-height: calc(100vh - 64px); overflow-y: auto; }
+.auth-side { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+.auth-panel { margin: 32px 32px 12px; max-height: calc(100vh - 110px); overflow-y: auto; }
+.privacy-link { margin: 12px 0 20px; text-align: center; font-size: .9rem; }
 /* No box around the sign-in form: it sits on the page, like the header above it. */
 .auth-panel.card { background: transparent; border: 0; box-shadow: none; }
 .auth-panel h3 { margin: 18px 0 8px; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
@@ -425,7 +427,7 @@ input[type=checkbox], input[type=radio] { width: auto; margin: 0; accent-color: 
   .auth-page { grid-template-columns: 1fr; }
   .auth-hero { padding: 32px 16px; }
   .auth-logo { width: 160px; }
-  .auth-panel { margin: 16px; max-height: none; }
+  .auth-panel { margin: 16px 16px 8px; max-height: none; }
   .loc-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
