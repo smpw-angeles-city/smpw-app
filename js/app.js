@@ -204,6 +204,14 @@ store.subscribe(() => {
   });
 });
 
+// Back in the app after a while (a phone keeps it open for days): show the current day and what others have
+// sent since. Only on screens without a form, and never under an open pop-up.
+const LIVE_SCREENS = ['dashboard', 'schedule', 'my-shifts', 'reports'];
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && store.current() && store.isStale()
+    && LIVE_SCREENS.includes(parseHash().path) && !document.querySelector('dialog[open]')) render();
+});
+
 // Another tab changed the sample data or signed in or out: re-render this one.
 window.addEventListener('storage', (e) => {
   if (e.key?.startsWith('smpw-app')) location.reload();

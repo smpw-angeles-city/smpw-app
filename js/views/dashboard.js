@@ -1,12 +1,12 @@
 import {
-  html, toast, toISO, addDays, startOfWeek, fmtDate, slotLabel, slotStart, todayISO, fromISO,
+  html, toISO, addDays, startOfWeek, fmtDate, slotLabel, slotStart, todayISO, fromISO,
 } from '../utils.js';
 import { store } from '../store.js';
-import { refresh, navigate } from '../router.js';
+import { refresh } from '../router.js';
 import { openShift, availableFor } from './shift.js';
-import { needsAvailability, minorTag, approveAllowed } from './forms.js';
+import { needsAvailability } from './forms.js';
 import { needsTrainingAnswer, openTrainingPrompt } from './training.js';
-import { PREPARATION } from '../shared/rules.js';
+import { PREPARATION, REPORT_LABEL } from '../shared/rules.js';
 
 const kpi = (label, value, sub = '', tone = '') => html`
   <div class="kpi ${tone}"><div class="kpi-value">${value}</div><div class="kpi-label">${label}</div>${sub ? html`<div class="kpi-sub">${sub}</div>` : ''}</div>`;
@@ -157,32 +157,40 @@ function managerDashboard(me) {
     }
   }
   const visible = store.users().filter((u) => u.role === 'volunteer' && store.canSeeVolunteer(me, u));
-  const pending = visible.filter((u) => u.status === 'pending');
   const active = visible.filter((u) => u.status === 'approved');
   const coverage = shifts ? Math.round((staffed / shifts) * 100) : 0;
   const locIds = new Set(locs.map((l) => l.id));
   const awaiting = store.bookingsBetween(t, next7)
     .filter((b) => b.awaiting && locIds.has(b.locationId) && slotStart(b.date, b.slot) > now).length;
 
+  // Daily reports: the duties of the last seven days that have a report or a placement count, newest first.
+  // Duties at a location made inactive since are included.
+  const managed = new Set(store.locations({ includeInactive: true }).filter((l) => store.canManage(me, l.id)).map((l) => l.id));
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const date = toISO(addDays(now, -i));
+    const duties = new Map();
+    for (const b of store.bookingsBetween(date, date)) {
+      if (!managed.has(b.locationId) || !(b.reports?.length || Number.isInteger(b.placements))) continue;
+      const key = `${b.locationId}|${b.date}|${b.slot}`;
+      const d = duties.get(key) || { key, loc: store.location(b.locationId), slot: b.slot, placements: 0, reports: [] };
+      d.placements += b.placements || 0;
+      d.reports.push(...(b.reports || []));
+      duties.set(key, d);
+    }
+    if (duties.size) {
+      const list = [...duties.values()].sort((a, b) => a.slot.localeCompare(b.slot) || a.loc.name.localeCompare(b.loc.name));
+      days.push({ date, list, placements: list.reduce((sum, d) => sum + d.placements, 0) });
+    }
+  }
+
   return html`
     <div class="kpis">
       ${kpi('Coverage this week', `${coverage}%`, `${staffed} of ${shifts} shifts staffed`, coverage >= 80 ? 'good' : coverage >= 50 ? 'warn' : 'bad')}
       ${kpi('Need volunteers', understaffed.length, 'next 7 days', understaffed.length ? 'warn' : 'good')}
       ${kpi('Awaiting confirmation', awaiting, 'assigned shifts, next 7 days', awaiting ? 'warn' : 'good')}
-      ${kpi('Pending approval', pending.length, '', pending.length ? 'warn' : '')}
       ${kpi('Active volunteers', active.length)}
     </div>
-
-    ${pending.length ? html`
-    <section class="card">
-      <div class="card-head"><h2>Volunteers awaiting approval</h2><a href="#/volunteers?status=pending">Review</a></div>
-      <ul class="simple-list">
-        ${pending.map((u) => html`<li>
-          <span class="grow"><strong>${u.name}</strong>${minorTag(u)} <small>${store.congregationLabel(u.congregation)} · ${u.mobile || u.email}</small></span>
-          <button class="btn btn-sm btn-primary" data-approve="${u.id}">Approve</button>
-        </li>`)}
-      </ul>
-    </section>` : ''}
 
     <div class="grid-2 align-start">
       <section class="card">
@@ -206,6 +214,20 @@ function managerDashboard(me) {
         ${understaffed.length > 12 ? html`<p class="muted small">and ${understaffed.length - 12} more…</p>` : ''}` : html`<p class="muted">Every shift in the next 7 days has at least the minimum team. </p>`}
       </section>
     </div>
+
+    <section class="card">
+      <div class="card-head"><h2>Daily reports</h2><a href="#/reports">All reports</a></div>
+      ${days.length ? days.map(({ date, list, placements }) => html`
+        <h3 class="section-title">${fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' })} · ${placements} ${placements === 1 ? 'placement' : 'placements'}</h3>
+        <ul class="simple-list">
+          ${list.map((d) => html`<li data-open="${d.key}" class="clickable">
+            <span class="grow"><strong>${slotLabel(d.slot)}</strong><small>${d.loc.name}</small>
+              ${d.reports.map((r) => html`<span class="tag tag-${r.kind}">${REPORT_LABEL[r.kind]}</span> `)}</span>
+            <span class="pill">${d.placements}</span>
+          </li>`)}
+        </ul>`) : html`<p class="muted">No reports in the last 7 days.</p>`}
+      <p class="hint">The last 7 days. Tap a duty to read its reports.</p>
+    </section>
 
     <section class="card">
       <div class="card-head"><h2>Locations</h2><a href="#/locations">Manage</a></div>
@@ -239,14 +261,6 @@ export function dashboardView(root) {
       const [loc, date, slot] = open.dataset.open.split('|');
       openShift(loc, date, slot, refresh);
       return;
-    }
-    const ap = e.target.closest('[data-approve]');
-    if (ap) {
-      if (!(await approveAllowed(store.user(ap.dataset.approve)))) return;
-      ap.disabled = true;
-      const r = await store.setStatus(ap.dataset.approve, 'approved');
-      if (!r.ok) toast(r.error, 'error');
-      navigate('dashboard');
     }
   });
 }

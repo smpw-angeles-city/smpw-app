@@ -7,13 +7,17 @@ import { openShift } from './shift.js';
 
 export function scheduleView(root, params) {
   const me = store.current();
-  const locs = me.role === 'volunteer' ? store.locationsFor(me) : store.locations();
+  const active = me.role === 'volunteer' ? store.locationsFor(me) : store.locations();
+  // A location made inactive stays open to those who manage it while it has duties, so their reports can be read.
+  const paused = store.locations({ includeInactive: true })
+    .filter((l) => l.active === false && store.canManage(me, l.id) && store.bookingsBetween('0000-01-01', '9999-12-31', l.id).length);
+  const locs = [...active, ...paused];
   if (!locs.length) {
     root.innerHTML = '<div class="card"><p>No locations are available.</p></div>';
     return;
   }
   const preferred = me.role === 'keyman' ? me.locationIds?.[0] : store.congregationLocations(me)[0]?.id;
-  const loc = locs.find((l) => l.id === params.loc) || locs.find((l) => l.id === preferred) || locs[0];
+  const loc = locs.find((l) => l.id === params.loc) || active.find((l) => l.id === preferred) || locs[0];
   const t = todayISO();
   // A special event has shifts only on its dates: open on the week of the next one.
   const eventDates = loc.special ? (loc.events || []).map((e) => e.date) : [];
@@ -24,16 +28,20 @@ export function scheduleView(root, params) {
   const manage = store.canManage(me, loc.id);
   const now = new Date();
   // One row per time slot used on any day of this week: a weekday can have its own slots.
-  const used = days.map(toISO).filter((date) => store.needsOn(loc, date)).flatMap((date) => store.slotsOn(loc, date));
+  // Times that still have people on them are shown too: after a location's days or times change, the duties
+  // already served stay under their old time, and their reports are opened from here.
+  const slotsFor = (date) => (loc.active !== false && store.needsOn(loc, date) ? store.slotsOn(loc, date) : []);
+  const offered = (date, slot) => slotsFor(date).includes(slot);
+  const used = days.map(toISO).flatMap((date) => [...slotsFor(date), ...store.bookingsOn(loc.id, date).map((b) => b.slot)]);
   const rows = used.length ? [...new Set(used)].sort() : loc.slots;
 
   const cell = (d, slot) => {
     const date = toISO(d);
-    const need = store.needsOn(loc, date);
-    if (!need || !store.slotsOn(loc, date).includes(slot)) return html`<td class="cell cell-off"><span>—</span></td>`;
-    const closure = store.closureOn(loc.id, date);
-    if (closure) return html`<td class="cell cell-closed" title="${closure.reason}"><span>Closed</span><small>${closure.reason}</small></td>`;
     const team = store.shiftTeam(loc.id, date, slot);
+    if (!offered(date, slot) && !team.length) return html`<td class="cell cell-off"><span>—</span></td>`;
+    const need = store.needsOn(loc, date) || { capacity: loc.capacity || team.length, minPerShift: loc.minPerShift || 1 };
+    const closure = store.closureOn(loc.id, date);
+    if (closure && !team.length) return html`<td class="cell cell-closed" title="${closure.reason}"><span>Closed</span><small>${closure.reason}</small></td>`;
     const past = slotStart(date, slot) <= now;
     const mine = team.some((b) => b.userId === me.id);
     const state = team.length >= need.capacity ? 'full' : team.length >= need.minPerShift ? 'ok' : team.length ? 'low' : 'empty';
@@ -46,7 +54,7 @@ export function scheduleView(root, params) {
             const awaiting = manage && b.awaiting && !past;
             return u ? html`<span class="chip${u.id === me.id ? ' chip-me' : ''}${awaiting ? ' chip-awaiting' : ''}" title="${awaiting ? 'Awaiting confirmation' : ''}">${u.firstName || u.name}</span>` : '';
           })}</span>
-          ${!past && team.length < need.capacity ? html`<span class="cell-open">${need.capacity - team.length} open</span>` : ''}
+          ${!past && offered(date, slot) && team.length < need.capacity ? html`<span class="cell-open">${need.capacity - team.length} open</span>` : ''}
         </button>
       </td>`;
   };
@@ -55,7 +63,7 @@ export function scheduleView(root, params) {
     <div class="toolbar">
       <label class="loc-select">
         <span class="sr-only">Location</span>
-        <select id="loc">${locs.map((l) => html`<option value="${l.id}" ${l.id === loc.id ? 'selected' : ''}>${l.name}</option>`)}</select>
+        <select id="loc">${locs.map((l) => html`<option value="${l.id}" ${l.id === loc.id ? 'selected' : ''}>${l.name}${l.active === false ? ' (inactive)' : ''}</option>`)}</select>
       </label>
       <div class="week-nav">
         <button class="btn btn-sm" data-week="-7" aria-label="Previous week">‹</button>

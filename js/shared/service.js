@@ -296,7 +296,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
     else delete rec.extraLocationIds;
   }
 
-  // The person whose photo the actor may read and change: their own, or that of someone they manage.
+  // The person whose photo the actor may see: their own, or that of someone they manage.
   async function photoOwner(actor, userId) {
     if (!actor) return fail(NOT_ALLOWED);
     const id = String(userId || actor.id);
@@ -499,10 +499,11 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
 
     // A person's photo (passport-size or ID photo). The app shrinks it to a small JPEG before sending; it
     // is stored apart from the person's record, so the list of people stays light, and fetched one at a
-    // time. Saved by the person or by whoever manages them; an empty photo removes it.
+    // time. Only the person can add, change or remove it; whoever manages them can see it.
     async savePhoto({ actor }, { userId, photo } = {}) {
-      const person = await photoOwner(actor, userId);
-      if (person.error) return person;
+      if (!actor) return fail(NOT_ALLOWED);
+      if (userId && String(userId) !== actor.id) return fail('Only the volunteer can change their photo.');
+      const person = actor;
       const data = String(photo || '');
       if (data && (!PHOTO_RE.test(data) || data.length > MAX_PHOTO_CHARS)) return fail('That photo could not be used. Please choose another picture.');
       if (data) await repo.putPhoto(person.id, data);

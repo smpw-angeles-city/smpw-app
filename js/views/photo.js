@@ -1,5 +1,5 @@
-// A person's photo: shown and uploaded on their profile, and on the form their Location Keyman or a
-// coordinator edits. The picture is shrunk here, in the app, before it is sent, and saved at once (it
+// A person's photo: uploaded by the person on their profile, and only shown on the form their Location
+// Keyman or a coordinator edits. The picture is shrunk here, in the app, before it is sent, and saved at once (it
 // does not wait for the form's Save button).
 import { html, toast, busy, confirmDialog } from '../utils.js';
 import { store } from '../store.js';
@@ -44,6 +44,9 @@ export function showPhoto(frame, data) {
   frame.replaceChildren(img);
 }
 
+// Only the person can add, change or remove their photo (the server refuses anyone else).
+const isOwn = (u) => u.id === store.current()?.id;
+
 export function photoField(u) {
   return html`
     <fieldset class="photo-field" data-open>
@@ -51,11 +54,11 @@ export function photoField(u) {
       <div class="photo-row">
         <div class="photo-frame" data-photo-frame><span class="muted small">${u.photoAt ? 'Loading…' : 'No photo'}</span></div>
         <div class="grow">
-          <p class="hint">Please upload a passport-size photo or ID photo.</p>
+          ${isOwn(u) ? html`<p class="hint">Please upload a passport-size photo or ID photo.</p>
           <div class="actions left wrap">
             <label class="btn file-btn"><span data-photo-label>${u.photoAt ? 'Change photo' : 'Upload photo'}</span><input type="file" accept="image/*" data-photo-file hidden></label>
             <button type="button" class="btn btn-ghost-danger" data-photo-remove ${u.photoAt ? '' : 'hidden'}>Remove</button>
-          </div>
+          </div>` : html`<p class="hint">Only the volunteer can add or change this photo, in My Profile.</p>`}
         </div>
       </div>
     </fieldset>`;
@@ -67,6 +70,10 @@ export function bindPhotoField(root, u) {
   const frame = box.querySelector('[data-photo-frame]');
   const file = box.querySelector('[data-photo-file]');
   const remove = box.querySelector('[data-photo-remove]');
+  if (!isOwn(u)) {
+    store.photo(store.user(u.id) || u).then((data) => showPhoto(frame, data));
+    return;
+  }
   const show = (data) => {
     showPhoto(frame, data);
     remove.hidden = !data;

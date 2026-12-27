@@ -781,9 +781,9 @@ for (const [name, makeRepo] of backends) {
     assert.equal((await svc.savePlacements(await as('ana'), { id: bid('ana'), placements: 0 })).ok, true);
     assert.equal((await asAdmin('ana')).placements, 0);
 
-    // Photos: saved by the person or whoever manages them, read by the same people, kept off the list of people.
+    // Photos: saved only by the person, read by them and whoever manages them, kept off the list of people.
     const PHOTO = `data:image/jpeg;base64,${'A'.repeat(400)}`;
-    assert.match((await svc.savePhoto(await as('ben'), { userId: 'ana', photo: PHOTO })).error, /permission/);
+    assert.match((await svc.savePhoto(await as('ben'), { userId: 'ana', photo: PHOTO })).error, /Only the volunteer/);
     assert.match((await svc.savePhoto(await as('ana'), { photo: 'data:text/html;base64,AAAA' })).error, /could not be used/);
     assert.match((await svc.savePhoto(await as('ana'), { photo: `data:image/jpeg;base64,${'A'.repeat(200_001)}` })).error, /could not be used/);
     assert.equal((await svc.savePhoto(await as('ana'), { photo: PHOTO })).ok, true);
@@ -793,11 +793,14 @@ for (const [name, makeRepo] of backends) {
     const listed = (await svc.sync(await as('admin'))).users.find((u) => u.id === 'ana');
     assert.ok(listed.photoAt && !JSON.stringify(listed).includes('base64'), 'the list of people says there is a photo, without the picture');
     assert.equal((await svc.sync(await as('ben'))).users.find((u) => u.id === 'ana').photoAt, undefined, 'teammates are not told');
-    // Saving the profile keeps the photo; a manager can replace it; an empty one removes it.
+    // Saving the profile keeps the photo; a manager can neither replace nor remove it; an empty one from the person removes it.
     assert.equal((await svc.saveUser(await as('ana'), { user: { ...(await repo.getUser('ana')), mobile: '0917 111 2222' } })).ok, true);
     assert.equal((await svc.getPhoto(await as('ana'), {})).photo, PHOTO);
-    assert.equal((await svc.savePhoto(await as('admin'), { userId: 'ana', photo: `${PHOTO}BBBB` })).ok, true);
-    assert.equal((await svc.getPhoto(await as('ana'), {})).photo, `${PHOTO}BBBB`);
+    for (const who of ['admin', 'key']) {
+      assert.match((await svc.savePhoto(await as(who), { userId: 'ana', photo: `${PHOTO}BBBB` })).error, /Only the volunteer/);
+      assert.match((await svc.savePhoto(await as(who), { userId: 'ana', photo: '' })).error, /Only the volunteer/);
+    }
+    assert.equal((await svc.getPhoto(await as('ana'), {})).photo, PHOTO);
     assert.equal((await svc.savePhoto(await as('ana'), { photo: '' })).ok, true);
     assert.deepEqual([(await svc.getPhoto(await as('ana'), {})).photo, (await repo.getUser('ana')).photoAt, await repo.getPhoto('ana')], ['', '', null]);
 
