@@ -24,12 +24,16 @@ save();
 // E-mails are printed here instead of sent, so nobody receives mail from development.
 const mail = async (m) => console.log(`[mail] to ${m.to}: ${m.subject}
        ${m.text} (#/${m.link})`);
-const handle = createApi(createMemoryRepo(() => db, save), { mail, owners: (process.env.OWNER_EMAILS || '').split(',') });
+const deleteSignIn = async (email) => {
+  if (process.env.SIGN_IN_DELETE_FAILS) throw new Error('SIGN_IN_DELETE_FAILS is set'); // to see the message
+  console.log(`[sign-in] account deleted: ${email}`);
+};
+const handle = createApi(createMemoryRepo(() => db, save), { mail, deleteSignIn, owners: (process.env.OWNER_EMAILS || '').split(',') });
 
 const CONFIG = `export const config = { mode: 'api', apiUrl: '/api', auth: 'dev', region: '', userPoolClientId: '' };\n`;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2',
 };
 const PUBLIC = ['index.html', 'manifest.webmanifest', `assets${sep}`, `css${sep}`, `js${sep}`];
 

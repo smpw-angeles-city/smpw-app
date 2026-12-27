@@ -34,7 +34,11 @@ The same code runs in two modes, chosen by `js/config.js`:
 
 ## Data and privacy
 
-- Data privacy (RA 10173): self sign-up used to record consent in the app; now that volunteers are added for them, the notice and consent are not shown in the app (see checklist A5).
+- Data privacy (RA 10173): after signing in, everyone who has not agreed to the current privacy notice sees the consent screen before any other screen or prompt (`js/views/consent.js`). The server records when they agreed and to which version of the notice; nobody can agree for someone else. Consent recorded at the old self sign-up does not count. Apps older than 1.8.1 do not ask and keep working.
+- The notice is `links/privacy.html`. A small correction changes only its date. When it changes in an important way, raise `NOTICE_VERSION` in `js/shared/privacy.js` and the version at the top of the notice together: everyone is then asked again, without an app update.
+- Deleting a person deletes their record, photo, shifts, reports, notifications, phone tokens and sign-in account. The sign-in account goes first: if that fails nothing is deleted, the app says so, and it can be tried again. Backups keep the data for 35 days. A sign-in account under an address the person used before is not found this way.
+- Anyone who types an e-mail address on the sign-in page gets a sign-in account, also when nobody has added them. It gives access to nothing.
+- The font (Inter, SIL Open Font License, `assets/fonts/`) comes with the site and the apps; nothing is fetched from Google Fonts.
 - The S-73 application itself is not collected. It stays on the paper form handled by the elders and circuit overseer; the app only records that it was approved and when.
 - Other volunteers see only a person's first name and last initial, and only on shifts they can see. Contact details, availability and notes are sent only to coordinators and to the key persons of that person's location. The server applies this, not the screens.
 - Key persons' names and mobile numbers are shown to every signed-in volunteer, in the directory.
@@ -142,11 +146,12 @@ E-mail links open the Play version only after the SHA-256 fingerprint of Google'
     - `service.js`: every action, with its permission checks.
     - `rules.js`: booking and visibility rules.
     - `dates.js`: dates and times, always Asia/Manila.
+    - `privacy.js`: the version of the privacy notice people agree to.
     - `memory-repo.js`: storage over a plain object (demo, local server, tests).
 - `js/demo-backend.js`, `js/seed.js`: the demo's storage and sample data.
 - `js/utils.js`: HTML escaping template, modal, toast, CSV and calendar export.
 - `js/views/`: one module per screen; `forms.js` holds the volunteer form, `shift.js` the shift dialog.
-- `backend/src/`: `lambda.js` (entry point), `api.js` (who is calling, which action), `dynamo-repo.js` (storage over DynamoDB; the table layout is described at the top).
+- `backend/src/`: `lambda.js` (entry point), `api.js` (who is calling, which action), `dynamo-repo.js` (storage over DynamoDB; the table layout is described at the top), `sign-ins.js` (deletes a person's sign-in account).
 - `backend/dev-server.mjs`: the local server. `backend/scripts/seed.mjs`: loads starting data into the live table.
 - `test/`: tests.
 
@@ -161,4 +166,4 @@ Roles:
 ## Not built yet
 
 - Notifications outside the app (e-mail, SMS or push), including shift reminders. Reminders currently appear in the app the next time the volunteer opens it.
-- A privacy notice and consent wording reviewed against the Philippine Data Privacy Act of 2012.
+- Consent for volunteers who never sign in, and a parent's or guardian's consent for volunteers under 18 (checklist A5).

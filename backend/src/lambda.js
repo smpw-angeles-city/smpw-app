@@ -8,6 +8,7 @@ import { createApi } from './api.js';
 import { createDynamoRepo } from './dynamo-repo.js';
 import { createFcm } from './fcm.js';
 import { createSes } from './ses.js';
+import { createDeleteSignIn } from './sign-ins.js';
 
 const repo = createDynamoRepo({ tableName: process.env.TABLE_NAME });
 // Push is on only when the Firebase key's parameter is configured; the key itself is read on first use.
@@ -19,7 +20,9 @@ const push = process.env.FCM_KEY_PARAMETER
 const mail = process.env.SES_FROM ? createSes({ from: process.env.SES_FROM, siteUrl: process.env.SITE_URL }) : null;
 // Who may delete a Coordinator. Empty when not configured: then nobody can.
 const owners = (process.env.OWNER_EMAILS || '').split(',');
-const handle = createApi(repo, { push, mail, owners });
+// Deleting a person also deletes their sign-in account. Without USER_POOL_ID deleting fails and says so.
+const deleteSignIn = createDeleteSignIn({ userPoolId: process.env.USER_POOL_ID });
+const handle = createApi(repo, { push, mail, owners, deleteSignIn });
 
 const reply = (status, body) => ({
   statusCode: status,

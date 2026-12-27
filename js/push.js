@@ -34,7 +34,8 @@ async function listen(push) {
 async function register() {
   const push = plugin();
   const me = store.current();
-  if (!push || !me || registeredFor === me.id) return;
+  // The phone's own question about notifications waits until the person has agreed to the privacy notice.
+  if (!push || !me || store.consentDue() || registeredFor === me.id) return;
   registeredFor = me.id; // one attempt per sign-in; cleared at sign-out
   try {
     await listen(push);

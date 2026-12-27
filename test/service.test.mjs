@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { createMemoryRepo } from '../js/shared/memory-repo.js';
 import { createService } from '../js/shared/service.js';
 import { addDaysISO, dayOfWeek, slotStartMs, todayManila } from '../js/shared/dates.js';
+import { readFileSync } from 'node:fs';
+import { createApi } from '../backend/src/api.js';
 import { renderMail } from '../backend/src/ses.js';
+import { createDeleteSignIn } from '../backend/src/sign-ins.js';
+import { NOTICE_VERSION, hasAgreed } from '../js/shared/privacy.js';
 
 // Two congregations from the official list, standing in for the two home locations' congregations.
 const MOLAVE = 'Belen Homesite - Angeles City PAM';
@@ -44,10 +48,10 @@ const person = (id, extra = {}) => ({
   role: 'volunteer', status: 'approved', congregation: MOLAVE, homeLocationId: 'tdm', locationIds: [], notes: 'private note', ...extra,
 });
 
-async function world(makeRepo, { selfBooking = true, push = null, mail = null } = {}) {
+async function world(makeRepo, { selfBooking = true, push = null, mail = null, deleteSignIn = null, owners = [] } = {}) {
   const repo = await makeRepo();
   let now = NOW;
-  const svc = createService(repo, { clock: () => now, push, mail });
+  const svc = createService(repo, { clock: () => now, push, mail, deleteSignIn, owners });
   const days = [0, 1, 2, 3, 4, 5, 6];
   const loc = (id, extra = {}) => ({ id, name: id.toUpperCase(), days, slots: ['07:00-09:00', SLOT, '10:00-12:00'], capacity: 2, minPerShift: 2, congregations: [], keyPersons: [], closures: [], active: true, ...extra });
   await repo.putSettings({ selfBooking });
@@ -213,6 +217,113 @@ for (const [name, makeRepo] of backends) {
     assert.match((await svc.updateSettings(await as('key'), { settings: { maxShiftsPerWeek: 0 } })).error, /permission/);
     assert.equal((await svc.updateSettings(await as('admin'), { settings: { maxShiftsPerWeek: 1 } })).ok, true);
     assert.equal((await svc.sync(await as('cora'))).settings.maxShiftsPerWeek, 1);
+  });
+
+  test(`${name}: deleting a person deletes their sign-in account, and they can be added again`, async () => {
+    const gone = [];
+    const { svc, as, repo } = await world(makeRepo, { deleteSignIn: async (email) => { gone.push(email); }, owners: ['owner@example.com'] });
+    await repo.putUser(person('boss', { role: 'admin', congregation: '' }), '');
+    const booked = { locationId: 'tdm', date: NEXT, slot: SLOT };
+    assert.equal((await svc.book(await as('ana'), { ...booked, userId: 'ana' })).ok, true);
+    await svc.giveConsent(await as('ana'), { agree: true, version: NOTICE_VERSION });
+
+    // The rules on who may delete whom come first: a refusal touches no sign-in account.
+    for (const [who, userId] of [['ana', 'ben'], ['key', 'ana'], ['admin', 'admin'], ['admin', 'boss'], ['admin', 'nobody']]) {
+      assert.equal((await svc.removeUser(await as(who), { userId })).ok, false, `${who} deletes ${userId}`);
+    }
+    assert.deepEqual(gone, []);
+
+    assert.equal((await svc.removeUser(await as('admin'), { userId: 'ana' })).ok, true);
+    assert.deepEqual(gone, ['ana@example.com'], 'only that person\u2019s account');
+    assert.equal(await repo.getUser('ana'), null);
+    assert.equal((await repo.listUserBookings('ana')).length, 0);
+
+    // The same person comes back later: a new record with nothing of the old one, able to sign in.
+    const again = await svc.saveUser(await as('key'), { user: { firstName: 'ana', lastName: 'Santos', congregation: MOLAVE, email: 'ana@example.com' } });
+    assert.equal(again.ok, true, again.error);
+    assert.notEqual(again.user.id, 'ana');
+    const back = { actor: await repo.getUserByEmail('ana@example.com'), email: 'ana@example.com' };
+    const s = await svc.sync(back);
+    assert.equal(s.me.id, again.user.id);
+    assert.equal(s.bookings.some((b) => b.userId === s.me.id), false);
+    assert.equal(hasAgreed(s.me), false, 'asked for consent again');
+    assert.equal((await svc.removeUser(await as('admin'), { userId: again.user.id })).ok, true);
+    assert.deepEqual(gone, ['ana@example.com', 'ana@example.com']);
+
+    // Nobody to delete a sign-in account for.
+    await repo.putUser(person('noel', { email: '' }), '');
+    assert.equal((await svc.removeUser(await as('admin'), { userId: 'noel' })).ok, true);
+    assert.equal(gone.length, 2);
+  });
+
+  test(`${name}: a sign-in account that cannot be deleted stops the deletion and says so`, async () => {
+    let broken = true;
+    const { svc, as, repo } = await world(makeRepo, { deleteSignIn: async () => { if (broken) throw new Error('no answer'); } });
+    assert.equal((await svc.book(await as('ana'), { locationId: 'tdm', date: NEXT, slot: SLOT, userId: 'ana' })).ok, true);
+    const { error: logged } = console;
+    console.error = () => {};
+    try {
+      const r = await svc.removeUser(await as('admin'), { userId: 'ana' });
+      assert.equal(r.ok, false);
+      assert.match(r.error, /^Nothing was deleted: the sign-in account of ana Santos could not be removed/);
+      assert.equal((await repo.getUser('ana')).email, 'ana@example.com', 'still on the list');
+      assert.equal((await repo.listUserBookings('ana')).length, 1);
+
+      // The account is gone but the storage fails half way: said too, and deleting again finishes the job.
+      broken = false;
+      const { deletePhoto } = repo;
+      repo.deletePhoto = async () => { throw new Error('storage'); };
+      assert.match((await svc.removeUser(await as('admin'), { userId: 'ana' })).error, /^Not everything was deleted/);
+      assert.ok(await repo.getUser('ana'), 'can be deleted again');
+      repo.deletePhoto = deletePhoto;
+      assert.equal((await svc.removeUser(await as('admin'), { userId: 'ana' })).ok, true);
+      assert.equal(await repo.getUser('ana'), null);
+    } finally {
+      console.error = logged;
+    }
+  });
+
+  test(`${name}: consent to the privacy notice`, async () => {
+    const { svc, as, repo } = await world(makeRepo);
+    const yes = { agree: true, version: NOTICE_VERSION };
+    // Everyone is asked, whatever their role; consent from the old sign-up does not count.
+    await repo.putUser({ ...(await repo.getUser('ana')), privacyConsentAt: '2026-11-20T00:00:00.000Z' }, 'ana@example.com');
+    for (const id of ['admin', 'key', 'ana']) {
+      const s = await svc.sync(await as(id));
+      assert.deepEqual([s.noticeVersion, hasAgreed(s.me, s.noticeVersion)], [NOTICE_VERSION, false], id);
+    }
+    assert.match((await svc.giveConsent({ actor: null, email: 'x@example.com' }, yes)).error, /permission/);
+    assert.match((await svc.giveConsent(await as('ana'), { version: NOTICE_VERSION })).error, /Tick the box/);
+    assert.match((await svc.giveConsent(await as('ana'), { agree: 'yes', version: NOTICE_VERSION })).error, /Tick the box/);
+    const old = await svc.giveConsent(await as('ana'), { agree: true, version: NOTICE_VERSION - 1 });
+    assert.deepEqual([old.ok, old.noticeChanged], [false, true]);
+    assert.equal(hasAgreed(await repo.getUser('ana')), false);
+
+    // The server sets the date and the version; what the app sends for them is ignored.
+    assert.equal((await svc.giveConsent(await as('ana'), { ...yes, consentAt: '2020-01-01', consentVersion: 99 })).ok, true);
+    const ana = (await svc.sync(await as('ana'))).me;
+    assert.deepEqual([ana.consentAt, ana.consentVersion], [new Date(NOW).toISOString(), NOTICE_VERSION]);
+    assert.equal(hasAgreed(ana), true);
+    assert.equal(hasAgreed(ana, NOTICE_VERSION + 1), false, 'asked again for the next version');
+
+    // Nobody can agree for someone else, by asking for it or by editing their details.
+    for (const id of ['admin', 'key']) assert.match((await svc.giveConsent(await as(id), { ...yes, userId: 'ben' })).error, /someone else/);
+    const fake = { consentAt: '2026-12-01T00:00:00.000Z', consentVersion: NOTICE_VERSION };
+    assert.equal((await svc.saveUser(await as('admin'), { user: { id: 'ben', firstName: 'ben', lastName: 'Santos', ...fake } })).ok, true);
+    assert.equal(hasAgreed(await repo.getUser('ben')), false);
+    const added = await svc.saveUser(await as('key'), { user: { firstName: 'Nina', lastName: 'Cruz', congregation: MOLAVE, email: 'nina@example.com', ...fake } });
+    assert.equal(hasAgreed(added.user), false);
+    // Editing keeps the consent that was given.
+    assert.equal((await svc.saveUser(await as('key'), { user: { id: 'ana', firstName: 'ana', lastName: 'Santos', mobile: '0918 000 0000' } })).ok, true);
+    assert.equal(hasAgreed(await repo.getUser('ana')), true);
+
+    // Seen by those who manage the person, not by other volunteers.
+    const seenBy = async (id) => (await svc.sync(await as(id))).users.find((u) => u.id === 'ana');
+    assert.equal(hasAgreed(await seenBy('key')), true);
+    assert.equal((await svc.book(await as('ana'), { locationId: 'tdm', date: NEXT, slot: SLOT, userId: 'ana' })).ok, true);
+    assert.equal((await seenBy('ben')).consentAt, undefined);
+    // Apps older than 1.8.1 never ask, and keep working for someone who has not agreed.
+    assert.equal((await svc.book(await as('ben'), { locationId: 'tdm', date: NEXT, slot: SLOT, userId: 'ben' })).ok, true);
   });
 
   test(`${name}: adding a volunteer, approval and deactivation`, async () => {
@@ -825,4 +936,34 @@ test('e-mail content is escaped and links into the app', () => {
   assert.match(m.html, /Bring &quot;water&quot; &amp; a hat\./);
   assert.match(m.html, /href="https:\/\/smpw\.zealient\.dev\/open\?to=my-shifts"/);
   assert.match(renderMail({ subject: 's', text: 't', link: 'volunteers?status=pending' }, 'https://x').text, /\/open\?to=volunteers%3Fstatus%3Dpending/);
+});
+
+test('the sign-in account is deleted by e-mail address, in the one user pool', async () => {
+  const sent = [];
+  let error = null;
+  const client = { send: async (c) => { sent.push(c.input); if (error) throw error; } };
+  const deleteSignIn = createDeleteSignIn({ userPoolId: 'pool-1', client });
+  await deleteSignIn('ana@example.com');
+  assert.deepEqual(sent, [{ UserPoolId: 'pool-1', Username: 'ana@example.com' }]);
+  error = Object.assign(new Error('User does not exist.'), { name: 'UserNotFoundException' });
+  await deleteSignIn('never-signed-in@example.com');
+  error = Object.assign(new Error('no'), { name: 'AccessDeniedException' });
+  await assert.rejects(deleteSignIn('ana@example.com'), /no/);
+  await assert.rejects(createDeleteSignIn({ userPoolId: '', client })('ana@example.com'), /USER_POOL_ID/);
+});
+
+test('the API takes consent only from the signed-in person', async () => {
+  const repo = await memory();
+  await repo.putUser(person('ana'), '');
+  const handle = createApi(repo, {});
+  assert.equal((await handle({ email: '', action: 'giveConsent', args: { agree: true, version: NOTICE_VERSION } })).status, 401);
+  assert.equal((await handle({ email: 'ana@example.com', action: 'giveConsent', args: { agree: true, version: NOTICE_VERSION } })).body.ok, true);
+  assert.equal(hasAgreed(await repo.getUser('ana')), true);
+});
+
+test('the notice shows the version people agree to, and nothing is fetched from Google', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.match(read('links/privacy.html'), new RegExp(`Version ${NOTICE_VERSION}, last updated`));
+  for (const f of ['index.html', 'css/styles.css', 'links/privacy.html', 'links/open.html']) assert.doesNotMatch(read(f), /googleapis|gstatic/, f);
+  for (const [, file] of read('css/styles.css').matchAll(/url\('\.\.\/([^']+)'\)/g)) assert.ok(read(file).length, file);
 });

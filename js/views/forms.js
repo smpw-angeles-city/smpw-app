@@ -195,7 +195,6 @@ function approvalFields(u, me) {
         </label>`}
         <label>S-73 approved on<input name="s73ApprovedDate" type="date" value="${u.s73ApprovedDate || ''}"></label>
       </div>
-      ${u.privacyConsentAt ? html`<p class="hint">Data privacy consent given ${new Date(u.privacyConsentAt).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}.</p>` : ''}
       ${u.locked ? html`<p class="hint">Only the app owners can change this person's role, status or e-mail, or delete them.</p>` : ''}
       ${me?.role === 'admin' && !u.locked ? html`
       <div class="grid-2">

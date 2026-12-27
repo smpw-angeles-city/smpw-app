@@ -3,10 +3,11 @@
 import { addDaysISO, dayOfWeek, slotsOverlap, todayManila, weekStartISO } from './shared/dates.js';
 import { DEFAULT_SETTINGS, bookingId } from './shared/rules.js';
 import { CONGREGATIONS } from './shared/congregations.js';
+import { NOTICE_VERSION } from './shared/privacy.js';
 
 const section = (s) => CONGREGATIONS.filter((c) => c.section === s).map((c) => c.name);
 
-export const DATA_VERSION = 5;
+export const DATA_VERSION = 6;
 
 export const DEFAULT_SLOTS = ['07:00-09:00', '09:00-11:00', '14:00-16:00', '16:00-18:00'];
 
@@ -137,6 +138,10 @@ export function buildSeed() {
     const p = person(rand, n++, cong);
     users.push({ id: `u-v${n}`, role: 'volunteer', status: 'pending', source: 'keyman', locationIds: [], createdAt: now, ...p });
   }
+
+  // Most volunteers have agreed to the privacy notice; everyone else sees the consent screen first.
+  users.filter((u) => u.role === 'volunteer' && u.status === 'approved')
+    .forEach((u, i) => { if (i % 4) Object.assign(u, { consentAt: now, consentVersion: NOTICE_VERSION }); });
 
   // Bookings for last week through next week.
   const bookings = [];

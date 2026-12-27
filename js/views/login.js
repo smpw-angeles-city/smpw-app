@@ -1,6 +1,7 @@
 import { html, toast, busy, privacyLink } from '../utils.js';
 import { store } from '../store.js';
 import { navigate } from '../router.js';
+import { declinedNotice } from './consent.js';
 
 
 function profileButton(u) {
@@ -150,7 +151,7 @@ function bindSignIn(root) {
   });
 }
 
-export function loginView(root) {
+export function loginView(root, params = {}) {
   root.innerHTML = String(html`
   <div class="auth-page">
     <div class="auth-hero">
@@ -159,6 +160,7 @@ export function loginView(root) {
       <p>Special Metropolitan Public Witnessing<br>Angeles City, Pampanga</p>
     </div>
     <div class="auth-side">
+      ${params.consent === 'no' ? declinedNotice() : ''}
       ${store.demo ? demoPanel() : store.signedIn() ? notAddedPanel() : signInPanel()}
       ${privacyLink()}
     </div>

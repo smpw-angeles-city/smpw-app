@@ -6,6 +6,7 @@ import { config } from './config.js';
 import * as auth from './auth.js';
 import * as rules from './shared/rules.js';
 import { addDaysISO } from './shared/dates.js';
+import { hasAgreed } from './shared/privacy.js';
 import { VERSION } from './version.js';
 
 // The demo: the public concept site, or the App Store review account in the live site and apps.
@@ -74,6 +75,9 @@ function adopt(s) {
   listeners.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 }
 
+// Signed in, but not agreed to the privacy notice the server asks for. A server older than 1.8.1 asks for none.
+const consentDue = () => !!snap.me && !!snap.noticeVersion && !hasAgreed(snap.me, snap.noticeVersion);
+
 async function pull() {
   // Signed out there is nothing to show; the server gives nothing.
   if (!demo && !backend.signedIn()) {
@@ -82,7 +86,7 @@ async function pull() {
   }
   const r = await backend.call('sync', historyFrom ? { from: historyFrom } : {});
   if (r.ok) adopt(r);
-  if (r.ok && r.me && reportedFor !== r.me.id) {
+  if (r.ok && r.me && !consentDue() && reportedFor !== r.me.id) {
     reportedFor = r.me.id;
     backend.call('reportClient', { platform: platform(), version: VERSION });
   }
@@ -182,6 +186,13 @@ export const store = {
   saveUser: (user) => change('saveUser', { user }),
   removeUser: (userId) => change('removeUser', { userId }),
   setStatus: (userId, status) => change('setStatus', { userId, status }),
+  consentDue,
+  hasAgreed: (u) => hasAgreed(u, snap.noticeVersion),
+  async giveConsent() {
+    const r = await change('giveConsent', { agree: true, version: snap.noticeVersion });
+    if (r.noticeChanged) await pull();
+    return r;
+  },
   // A person's photo as a data URL ('' when none), fetched once per version of the photo.
   async photo(u) {
     if (!u?.photoAt) return '';

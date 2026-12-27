@@ -5,6 +5,7 @@ import { startPush } from './push.js';
 import { startLinks } from './links.js';
 import { startRouter, parseHash, navigate, refresh } from './router.js';
 import { loginView } from './views/login.js';
+import { consentView } from './views/consent.js';
 import { dashboardView } from './views/dashboard.js';
 import { scheduleView } from './views/schedule.js';
 import { myShiftsView } from './views/myshifts.js';
@@ -165,6 +166,16 @@ async function render() {
     window.scrollTo(0, 0);
     return;
   }
+  // Before any other screen or prompt. The address stays, so agreeing goes on to the screen asked for.
+  if (store.consentDue()) {
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    delete app.dataset.route;
+    app.replaceChildren(view);
+    consentView(view, render);
+    document.title = 'Your data privacy · SMPW Angeles City';
+    window.scrollTo(0, 0);
+    return;
+  }
   if (!allowed(me, path)) return navigate('dashboard');
 
   const prevScroll = app.dataset.route === location.hash ? window.scrollY : 0;
@@ -208,7 +219,7 @@ store.subscribe(() => {
 // sent since. Only on screens without a form, and never under an open pop-up.
 const LIVE_SCREENS = ['dashboard', 'schedule', 'my-shifts', 'reports'];
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && store.current() && store.isStale()
+  if (document.visibilityState === 'visible' && store.current() && !store.consentDue() && store.isStale()
     && LIVE_SCREENS.includes(parseHash().path) && !document.querySelector('dialog[open]')) render();
 });
 

@@ -1,4 +1,4 @@
-import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn, privacyLink } from '../utils.js';
+import { html, openModal, toast, confirmDialog, busy, download, toCSV, todayISO, slotStart, slotHours, ageOn } from '../utils.js';
 import { store } from '../store.js';
 import { answerLabel } from './training.js';
 import { PREPARATION } from '../shared/rules.js';
@@ -21,6 +21,8 @@ const prepCell = (u) => PREPARATION.map(({ key, label }) => {
 });
 import { navigate, refresh } from '../router.js';
 import { showPhoto } from './photo.js';
+import { consentLabel, consentSummary } from './consent.js';
+import { todayManila } from '../shared/dates.js';
 import {
   volunteerForm, bindVolunteerForm, readVolunteerForm, showFormErrors, availabilitySummary, STATUS_LABEL, middleInitialOf,
   minorTag, approveAllowed, clientLabel,
@@ -69,18 +71,22 @@ export function editVolunteer(u, me, onSaved) {
     onSaved?.();
   }));
   modal.el.querySelector('[data-delete]')?.addEventListener('click', async () => {
-    if (!await confirmDialog(`Permanently delete ${u.name} and all their bookings?`, { okLabel: 'Delete', danger: true })) return;
+    if (!await confirmDialog(`Permanently delete ${u.name}, all their bookings and reports, and their sign-in account?`, { okLabel: 'Delete', danger: true })) return;
     const r = await store.removeUser(u.id);
-    if (!r.ok) return toast(r.error, 'error');
+    // In its own window, not a passing message: nobody should think that everything is gone.
+    if (!r.ok) {
+      return openModal('Not deleted', html`<p>${r.error}</p>
+        <div class="actions"><button class="btn btn-primary" data-close>OK</button></div>`);
+    }
     modal.close();
-    toast('Volunteer deleted.', 'success');
+    toast(`${u.name} was deleted${u.email ? ', with their sign-in account' : ''}.`, 'success');
     onSaved?.();
   });
 }
 
 export function volunteersView(root, params) {
   const me = store.current();
-  const f = { q: params.q || '', status: params.status || '', loc: params.loc || '', age: params.age || '', training: params.training || '' };
+  const f = { q: params.q || '', status: params.status || '', loc: params.loc || '', age: params.age || '', training: params.training || '', consent: params.consent || '' };
   const now = new Date();
   const today = todayISO();
   const ageOf = (u) => ageOn(u.birthdate, today);
@@ -93,6 +99,7 @@ export function volunteersView(root, params) {
     .filter((u) => !f.loc || store.servesAt(u, f.loc))
     .filter((u) => inAgeGroup(ageOf(u), f.age))
     .filter((u) => inTraining(u, f.training))
+    .filter((u) => f.consent !== 'no' || !store.hasAgreed(u))
     .filter((u) => !f.q || `${u.name} ${store.congregationLabel(u.congregation)} ${u.mobile} ${u.email}`.toLowerCase().includes(f.q.toLowerCase()))
     .sort((a, b) => (a.status === 'pending' ? -1 : 0) - (b.status === 'pending' ? -1 : 0) || a.name.localeCompare(b.name));
 
@@ -128,6 +135,10 @@ export function volunteersView(root, params) {
         <option value="">Any training answer</option>
         ${Object.entries(TRAINING_FILTER).map(([k, label]) => html`<option value="${k}" ${f.training === k ? 'selected' : ''}>${label}</option>`)}
       </select>
+      <select name="consent">
+        <option value="">Any privacy consent</option>
+        <option value="no" ${f.consent === 'no' ? 'selected' : ''}>Not agreed yet</option>
+      </select>
     </form>
     <p class="muted small">${list.length} ${list.length === 1 ? 'person' : 'people'}</p>
     <div class="table-scroll card flush">
@@ -161,6 +172,7 @@ export function volunteersView(root, params) {
                     <dt>Shifts this month</dt><dd>${s.month}</dd>
                     <dt>Upcoming shifts</dt><dd>${s.upcoming}</dd>
                     <dt>Training / Orientation</dt><dd>${prepCell(u)}</dd>
+                    <dt>Privacy notice</dt><dd>${consentLabel(u)}</dd>
                     <dt>App</dt><dd>${clientLabel(u) ? `${clientLabel(u)} · last opened ${new Date(u.lastClient.at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}` : '—'}</dd>
                   </dl>
                 </div>
@@ -183,12 +195,12 @@ export function volunteersView(root, params) {
   root.querySelector('#add').addEventListener('click', () => editVolunteer(null, me, refresh));
   root.querySelector('#export').addEventListener('click', async () => {
     await store.loadBookingsFrom('2000-01-01'); // the hours column counts every past shift
-    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Locations', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', ...PREPARATION.flatMap((p) => [p.label, `${p.label} date`]), 'App', 'App last opened']];
+    const rows = [['Last name', 'First name', 'M.I.', 'Congregation', 'Locations', 'Status', 'Mobile', 'E-mail', 'Gender', 'Birthdate', 'Age', 'Serving as', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Saturdays/month', 'Sundays/month', 'S-73 approved', 'Hours (all time)', ...PREPARATION.flatMap((p) => [p.label, `${p.label} date`]), 'Privacy notice agreed', 'App', 'App last opened']];
     for (const u of list) {
       const hours = store.bookingsForUser(u.id).filter((b) => slotStart(b.date, b.slot) <= now).reduce((s, b) => s + slotHours(b.slot), 0);
       const a = u.availability || {};
       rows.push([u.lastName, u.firstName, middleInitialOf(u), u.congregation, [locationNames(u), alsoAt(u)].filter(Boolean).join('; '), u.status, u.mobile, u.email, u.gender, u.birthdate, ageOf(u),
-        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, ...PREPARATION.flatMap(({ key }) => [{ yes: 'Yes', no: 'No' }[u[`${key}Attended`]] || '', u[`${key}Date`] || '']), clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
+        (u.servingAs || []).join('; '), a.mon, a.tue, a.wed, a.thu, a.fri, u.weekendSat, u.weekendSun, u.s73ApprovedDate, hours, ...PREPARATION.flatMap(({ key }) => [{ yes: 'Yes', no: 'No' }[u[`${key}Attended`]] || '', u[`${key}Date`] || '']), store.hasAgreed(u) ? todayManila(Date.parse(u.consentAt)) : 'Not agreed yet', clientLabel(u), u.lastClient?.at?.slice(0, 10) || '']);
     }
     download(`smpw-volunteers-${todayISO()}.csv`, toCSV(rows), 'text/csv');
   });
@@ -239,7 +251,7 @@ export function profileView(root) {
       ${volunteerForm(me, 'profile', me)}
       <div class="actions"><button class="btn btn-primary" id="save">Save changes</button></div>
     </div>
-    ${privacyLink()}`);
+    ${consentSummary(me)}`);
   const form = root.querySelector('#vol-form');
   bindVolunteerForm(form);
   const save = root.querySelector('#save');

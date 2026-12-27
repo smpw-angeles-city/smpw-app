@@ -8,6 +8,7 @@ import {
   PREPARATION, PREPARATION_FIELDS, congregationId, homeLocationFor, isManager, locationIdsOf, reportsOf, shiftNeeds, shiftText, slotsOn, unansweredPreparation, validTitle,
 } from './rules.js';
 import { CONGREGATIONS } from './congregations.js';
+import { NOTICE_VERSION, hasAgreed } from './privacy.js';
 
 const fail = (error) => ({ ok: false, error });
 const NOT_ALLOWED = 'You do not have permission to do that.';
@@ -86,7 +87,8 @@ const byCongregation = (a, b) => (a.section || '').localeCompare(b.section || ''
 // no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link }). Without them (the
 // demo) notifications are only shown inside the app.
 // `owners` are the e-mail addresses of the only people who may delete a Coordinator.
-export function createService(repo, { clock = () => Date.now(), push = null, mail = null, owners = [] } = {}) {
+// `deleteSignIn(email)` deletes the sign-in account of a person being deleted; the demo and tests have none.
+export function createService(repo, { clock = () => Date.now(), push = null, mail = null, owners = [], deleteSignIn = null } = {}) {
   const ownerEmails = new Set(owners.map((e) => String(e).trim().toLowerCase()).filter(Boolean));
   const isOwner = (u) => !!u?.email && ownerEmails.has(u.email.toLowerCase());
   // A Coordinator (not an assistant or the CO), or an owner. Only an owner may delete them or change what
@@ -385,6 +387,7 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
         // Each congregation's number and jwpub.org e-mail: for coordinators only.
         congregations: actor.role === 'admin' ? congregations : congregations.map(publicCongregation),
         ok: true, me: selfView(actor), email: actor.email || '', settings, locations: visibleLocs.map(withContacts),
+        noticeVersion: NOTICE_VERSION, // apps from 1.8.1 ask for consent when `me` has not agreed to this one
         users: people, bookings, bookingsFrom: start,
         notifications: notifications.map((n) => ({ ...n, read: n.createdAt <= readAt })),
       };
@@ -585,11 +588,26 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const user = await repo.getUser(String(userId || ''));
       if (!user) return fail('Person not found.');
       if (lockedFor(actor, user)) return fail('Only the app owners can delete a Coordinator.');
-      for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
-      await repo.deleteNotifications(user.id);
-      for (const d of await repo.listDevices(user.id)) await repo.deleteDevice(user.id, d.token);
-      await repo.deletePhoto(user.id);
-      await repo.deleteUser(user);
+      // The sign-in account goes first and the person's record last, so whatever fails, the person is still on
+      // the list and can be deleted again. Both steps may be repeated.
+      if (deleteSignIn && user.email) {
+        try {
+          await deleteSignIn(user.email);
+        } catch (e) {
+          console.error('removeUser: sign-in account not deleted', e?.name, e?.message);
+          return fail(`Nothing was deleted: the sign-in account of ${user.name} could not be removed. Please try again later.`);
+        }
+      }
+      try {
+        for (const b of await repo.listUserBookings(user.id)) await repo.removeBooking(b);
+        await repo.deleteNotifications(user.id);
+        for (const d of await repo.listDevices(user.id)) await repo.deleteDevice(user.id, d.token);
+        await repo.deletePhoto(user.id);
+        await repo.deleteUser(user);
+      } catch (e) {
+        console.error('removeUser: details not all deleted', e?.name, e?.message);
+        return fail(`Not everything was deleted: some details of ${user.name} are still stored. Please delete them again.`);
+      }
       return { ok: true };
     },
 
@@ -796,6 +814,17 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
       const rec = { ...actor, ...read.fields, trainingAnsweredAt: stamp() };
       await repo.putUser(rec, actor.email || '');
       await tellNotAttended(rec, actor);
+      return { ok: true };
+    },
+
+    // Consent to the privacy notice, given on the consent screen. Always for the caller, never for someone
+    // else; the date and the version come from here. `version` is the one the screen was shown for.
+    async giveConsent({ actor }, { agree, version, userId } = {}) {
+      if (!actor) return fail(NOT_ALLOWED);
+      if (userId && String(userId) !== actor.id) return fail('Nobody can agree for someone else.');
+      if (agree !== true) return fail('Tick the box to agree.');
+      if (version !== NOTICE_VERSION) return { ...fail('The privacy notice has changed. Please read it again.'), noticeChanged: true };
+      if (!hasAgreed(actor)) await repo.putUser({ ...actor, consentAt: stamp(), consentVersion: NOTICE_VERSION }, actor.email || '');
       return { ok: true };
     },
 

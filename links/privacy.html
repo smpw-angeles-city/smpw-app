@@ -30,7 +30,7 @@
     </div>
   </header>
   <main>
-    <p class="muted">Last updated 27 December 2026. Applies to the website smpw.zealient.dev and the SMPW Angeles City apps for iPhone and Android.</p>
+    <p class="muted">Version 2, last updated 27 December 2026. Applies to the website smpw.zealient.dev and the SMPW Angeles City apps for iPhone and Android.</p>
 
     <p>The SMPW Scheduler is used by the SMPW coordinators and Location Keymen of Angeles City, Pampanga, to schedule volunteers for
       cart witnessing. We handle your personal information in line with the Data Privacy Act of 2012 (Republic Act No. 10173),
@@ -40,12 +40,15 @@
     <ul>
       <li>When a Location Keyman or a coordinator adds you: your name, mobile number, e-mail address and congregation, and, when given,
         your birthdate and whether you attended the On-site Training and the SMPW Orientation, with the dates.</li>
-      <li>In your profile, if you add them: middle initial, gender, how you serve (publisher, regular pioneer, elder, ministerial servant), your
+      <li>In your profile, if you add them: middle initial, gender, your service role in the congregation, your
         availability, whether you want e-mail notifications, and a photo of yourself (passport-size or ID photo). Only
         you can add, change or remove your photo, at any time.</li>
-      <li>Your shifts: the shifts you are booked on, whether you confirmed them, and what you report after a shift: the number of placements, and any experience, concern or incident.</li>
-      <li>Added by your Location Keyman or a coordinator: your approval status, the date your S-73 application was approved, and notes.
+      <li>Your shifts: the shifts you are booked on, whether you confirmed them, and what you report after a shift: the number of placements, and any experience, concern or incident.
+        If you decline a shift, the reason you give is sent to the Location Keymen of that location and whoever assigned you.</li>
+      <li>Added by your Location Keyman or a coordinator: your approval status, the date your S-73 application was approved, and notes, which only
+        Location Keymen and coordinators see in the app. You may ask for a copy.
         The S-73 form itself is not collected; it stays on paper with the elders and the circuit overseer.</li>
+      <li>Your agreement to this notice: when you agreed, and to which version.</li>
       <li>From the app: which app and version you use (website, Android or iPhone), and, if you allow notifications, a device token
         so we can send notifications to your phone.</li>
     </ul>
@@ -54,9 +57,11 @@
 
     <h2>Who can see it</h2>
     <ul>
-      <li>The SMPW coordinators, and the Location Keymen of your congregation's location, see your details so they can schedule and contact you.
+      <li>The SMPW coordinators, and the Location Keymen of every location you are assigned to, through your congregation or personally, see your details
+        so they can schedule and contact you.
         The Location Keymen of locations open to all congregations, such as New Clark City, can see all volunteers.</li>
-      <li>Other volunteers see only your first name and last initial, and only on shifts you share with them.</li>
+      <li>Other volunteers see only your first name and last initial, on shifts at locations where they can also serve. Location Keymen of other
+        locations see the same. Location Keymen and coordinators can share a shift's team list, with full names, with the team.</li>
       <li>Your photo and what you report after a shift are seen only by you, the coordinators and those Location Keymen; for a report,
         the Location Keymen of the location where you served.</li>
       <li>Location Keymen's names and mobile numbers are shown to all signed-in volunteers in the Directory, so they know whom to call.</li>
@@ -65,20 +70,27 @@
     <h2>Where it is kept, and the services we use</h2>
     <ul>
       <li>Your information is stored by Amazon Web Services in the Singapore region (ap-southeast-1), in a private database with backups.</li>
-      <li>Sign-in codes and notification e-mails are sent through Amazon's e-mail service. We do not use passwords.</li>
+      <li>Sign-in codes and notification e-mails are sent through Amazon's e-mail service. Volunteers sign in with a code sent by e-mail, not a password.</li>
       <li>Notifications to phones are delivered through Google Firebase Cloud Messaging and, on iPhone, the Apple Push Notification
-        service. They receive only the device token and the text of the notification.</li>
+        service. They receive the device token, the notification and the screen it opens, and basic technical details about the app and phone.</li>
     </ul>
 
     <h2>How long we keep it</h2>
     <ul>
-      <li>While you serve in SMPW. When you ask to stop, or are no longer serving, your details are removed.</li>
+      <li>While you serve in SMPW. When you ask to stop, withdraw your consent, or are no longer serving, a coordinator deletes your profile, photo, shifts
+        and reports, and we delete your sign-in account. Backup copies are gone after 35 days, and notifications to others that mention you after 90 days.</li>
       <li>In-app notifications are deleted automatically after 90 days.</li>
     </ul>
 
+    <h2>Your consent</h2>
+    <p>When you first sign in, the app asks you to agree to this notice. The app cannot be used without agreeing. Your Location Keymen and the
+      coordinators can see whether and when you agreed. You can withdraw your consent at any time: write to
+      <a href="mailto:smpw@zealient.dev">smpw@zealient.dev</a> or tell your Location Keyman. You can then no longer use the app, and your details are
+      deleted as described above.</p>
+
     <h2>Your rights</h2>
     <p>Under the Data Privacy Act you may be informed about, access, correct, object to, and ask for the deletion of your personal
-      information, and you may withdraw your consent. You can view and correct most of your information yourself in My Profile.
+      information. You can view and correct most of your information yourself in My Profile.
       For anything else, including deletion, ask your Location Keyman or an SMPW coordinator, who will act on it,
       or write to <a href="mailto:smpw@zealient.dev">smpw@zealient.dev</a>.
       You may also complain to the National Privacy Commission (privacy.gov.ph).</p>
@@ -88,7 +100,7 @@
       shows their Location Keyman and the coordinators that they are under 18.</p>
 
     <h2>Changes</h2>
-    <p>If this notice changes, the date at the top changes too.</p>
+    <p>If this notice changes, the date at the top changes too. If it changes in an important way, it gets a new version number and the app asks you to agree again.</p>
   </main>
   <footer class="muted"><a href="/">Open the SMPW Scheduler</a></footer>
 </body>
