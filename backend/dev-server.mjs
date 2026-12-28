@@ -23,7 +23,7 @@ const save = () => writeFileSync(dataFile, JSON.stringify(db));
 save();
 // E-mails are printed here instead of sent, so nobody receives mail from development.
 const mail = async (m) => console.log(`[mail] to ${m.to}: ${m.subject}
-       ${m.text} (#/${m.link})`);
+       ${m.text} (${m.install ? '/get' : `#/${m.link}`})`);
 const deleteSignIn = async (email) => {
   if (process.env.SIGN_IN_DELETE_FAILS) throw new Error('SIGN_IN_DELETE_FAILS is set'); // to see the message
   console.log(`[sign-in] account deleted: ${email}`);

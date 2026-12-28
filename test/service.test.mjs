@@ -6,6 +6,7 @@ import { createMemoryRepo } from '../js/shared/memory-repo.js';
 import { createService } from '../js/shared/service.js';
 import { addDaysISO, dayOfWeek, slotStartMs, todayManila } from '../js/shared/dates.js';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { createApi } from '../backend/src/api.js';
 import { renderMail } from '../backend/src/ses.js';
 import { createDeleteSignIn } from '../backend/src/sign-ins.js';
@@ -336,7 +337,13 @@ for (const [name, makeRepo] of backends) {
     const added = await svc.saveUser(await as('key'), { user });
     assert.deepEqual([added.ok, added.user.status, added.user.role, added.user.approvedBy], [true, 'approved', 'volunteer', 'key Santos']);
     assert.deepEqual(mails.map((m) => [m.to, m.subject]), [['nina@example.com', 'You have been added to the SMPW Scheduler']]);
-    assert.match(mails[0].text, /^key Santos added you .*Sign in with this e-mail address/);
+    // The welcome e-mail says how to install the app and leads to the stores; the message in the app does not.
+    assert.match(mails[0].text, /^key Santos added you [^]*install the app[^]*sign in with this e-mail address[^]*Enter the code/);
+    assert.doesNotMatch(mails[0].text, /website|https?:/i);
+    assert.equal(mails[0].install, true);
+    const inApp = (await svc.sync({ actor: added.user, email: 'nina@example.com' })).notifications.find((n) => /added you/.test(n.text));
+    assert.match(inApp.text, /^key Santos added you .*Sign in with this e-mail address/);
+    assert.doesNotMatch(inApp.text, /install/i);
     assert.equal((await svc.sync({ actor: added.user, email: 'nina@example.com' })).me.id, added.user.id, 'they can sign in straight away');
 
     // Added as pending while the S-73 is still with the elders: no message until approved.
@@ -562,6 +569,7 @@ for (const [name, makeRepo] of backends) {
     assert.match(mails[0].subject, /^New shift: TDM on/);
     assert.match(mails[0].text, /key Santos assigned you/);
     assert.equal(mails[0].link, 'my-shifts');
+    assert.equal(mails[0].install, false, 'opens the app, not the stores');
 
     // The reminder is e-mailed once, even though the app is also notified; a second run sends nothing.
     mails.length = 0;
@@ -938,6 +946,58 @@ test('e-mail content is escaped and links into the app', () => {
   assert.match(renderMail({ subject: 's', text: 't', link: 'volunteers?status=pending' }, 'https://x').text, /\/open\?to=volunteers%3Fstatus%3Dpending/);
 });
 
+test('the welcome e-mail leads to the install page', () => {
+  const m = renderMail({ subject: 's', text: 'Steps:\n1. <Install>', link: 'schedule', install: true }, 'https://smpw.zealient.dev/');
+  assert.match(m.text, /Get the SMPW app: https:\/\/smpw\.zealient\.dev\/get\n/);
+  assert.match(m.html, /href="https:\/\/smpw\.zealient\.dev\/get"[^>]*>Get the SMPW app<\/a>/);
+  assert.match(m.html, /Steps:<br>1\. &lt;Install&gt;/);
+  for (const part of [m.text, m.html]) assert.doesNotMatch(part, /Open in the SMPW app|\/open|website/);
+});
+
+// Runs the scripts of links/get.html as a phone or computer would, with these store links filled in.
+function openGetPage(navigator, links = {}) {
+  const html = readFileSync(new URL('../links/get.html', import.meta.url), 'utf8');
+  const els = Object.fromEntries([...html.matchAll(/<(?:p|a)\b[^>]*\bid="(\w+)"[^>]*>/g)]
+    .map(([tag, id]) => [id, { hidden: / hidden/.test(tag), href: '', removeAttribute() {} }]));
+  let sentTo = '';
+  const context = vm.createContext({ navigator: { maxTouchPoints: 0, platform: '', ...navigator },
+    document: { getElementById: (id) => els[id] }, location: { replace: (url) => { sentTo = url; } } });
+  const [stores, page] = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map((m) => m[1]);
+  vm.runInContext(stores, context);
+  Object.assign(context.STORES, links);
+  vm.runInContext(page, context);
+  return { sentTo, shown: ['phone', 'computer', 'soon'].filter((id) => !els[id].hidden), buttons: [els.ios.href, els.android.href] };
+}
+
+test('the install page sends each phone to its own store, and a computer nowhere', () => {
+  const ios = 'https://apps.apple.com/app/id1';
+  const android = 'https://play.google.com/store/apps/details?id=x';
+  const both = { ios, android };
+  const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 };
+  const ipad = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 };
+  const pixel = { userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9)', platform: 'Linux armv8l', maxTouchPoints: 5 };
+  const mac = { ...ipad, maxTouchPoints: 0 };
+  const windows = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 10 };
+  for (const [device, store] of [[iphone, ios], [ipad, ios], [pixel, android]]) {
+    assert.deepEqual(openGetPage(device, both), { sentTo: store, shown: ['phone'], buttons: [ios, android] });
+    assert.deepEqual(openGetPage(device, { ios: '', android: '' }), { sentTo: '', shown: ['soon'], buttons: ['', ''] });
+  }
+  for (const device of [mac, windows]) {
+    assert.deepEqual(openGetPage(device, both), { sentTo: '', shown: ['computer'], buttons: [ios, android] });
+    assert.deepEqual(openGetPage(device, { ios: '', android: '' }), { sentTo: '', shown: ['computer', 'soon'], buttons: ['', ''] });
+  }
+  // Only one store ready: its phones go there, the others wait.
+  assert.equal(openGetPage(iphone, { ios, android: '' }).sentTo, ios);
+  assert.deepEqual(openGetPage(pixel, { ios, android: '' }), { sentTo: '', shown: ['soon'], buttons: [ios, ''] });
+});
+
+test('the install page has no other links, and never opens the app', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.deepEqual([...read('links/get.html').matchAll(/<a\b[^>]*>([^<]*)/g)].map((m) => m[1]), ['Get it on iPhone', 'Get it on Android']);
+  assert.match(read('links/open.html'), /No app yet\? <a href="\/get">/);
+  for (const f of ['links/apple-app-site-association.json', 'links/assetlinks.json']) assert.doesNotMatch(read(f), /\/get/, f);
+});
+
 test('the sign-in account is deleted by e-mail address, in the one user pool', async () => {
   const sent = [];
   let error = null;
@@ -964,6 +1024,6 @@ test('the API takes consent only from the signed-in person', async () => {
 test('the notice shows the version people agree to, and nothing is fetched from Google', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   assert.match(read('links/privacy.html'), new RegExp(`Version ${NOTICE_VERSION}, last updated`));
-  for (const f of ['index.html', 'css/styles.css', 'links/privacy.html', 'links/open.html']) assert.doesNotMatch(read(f), /googleapis|gstatic/, f);
+  for (const f of ['index.html', 'css/styles.css', 'links/privacy.html', 'links/open.html', 'links/get.html']) assert.doesNotMatch(read(f), /googleapis|gstatic/, f);
   for (const [, file] of read('css/styles.css').matchAll(/url\('\.\.\/([^']+)'\)/g)) assert.ok(read(file).length, file);
 });

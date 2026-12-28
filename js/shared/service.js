@@ -84,7 +84,8 @@ const publicCongregation = (c) => ({ id: c.id, name: c.name, city: c.city, secti
 const byCongregation = (a, b) => (a.section || '').localeCompare(b.section || '') || a.name.localeCompare(b.name);
 
 // `push`, when given, delivers a message to phones: push(tokens, { body, link }) resolves to the tokens that
-// no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link }). Without them (the
+// no longer exist. `mail`, when given, sends an e-mail: mail({ to, subject, text, link, install }); with
+// `install` its button leads to the app stores instead of a screen in the app. Without them (the
 // demo) notifications are only shown inside the app.
 // `owners` are the e-mail addresses of the only people who may delete a Coordinator.
 // `deleteSignIn(email)` deletes the sign-in account of a person being deleted; the demo and tests have none.
@@ -98,13 +99,14 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
   const stamp = () => new Date(clock()).toISOString();
   const getSettings = async () => ({ ...DEFAULT_SETTINGS, ...((await repo.getSettings()) || {}) });
   // A message with a `subject` is also e-mailed, unless the person turned e-mails off in My Profile.
-  async function notify(userId, message, link = '', subject = '') {
+  // `welcome` is the text of the e-mail to someone who does not have the app yet; the app shows `message`.
+  async function notify(userId, message, link = '', subject = '', welcome = '') {
     await repo.addNotification({ userId, text: message, link, createdAt: stamp() });
     // A mailbox or phone that cannot be reached must never fail the action that caused the message.
     if (mail && subject) {
       try {
         const user = await repo.getUser(userId);
-        if (user?.email && user.emailNotifications !== false) await mail({ to: user.email, subject, text: message, link });
+        if (user?.email && user.emailNotifications !== false) await mail({ to: user.email, subject, text: welcome || message, link, install: !!welcome });
       } catch (e) {
         console.error('mail', e);
       }
@@ -255,8 +257,13 @@ export function createService(repo, { clock = () => Date.now(), push = null, mai
   async function afterStatusChange(user, prev, actor) {
     if (user.status === prev) return;
     if (user.status === 'approved' && prev === undefined) {
-      await notify(user.id, `${actor ? actor.name : 'A coordinator'} added you to the SMPW Scheduler. Sign in with this e-mail address to see the schedule and your shifts.`, 'schedule',
-        'You have been added to the SMPW Scheduler');
+      const added = `${actor ? actor.name : 'A coordinator'} added you to the SMPW Scheduler.`;
+      await notify(user.id, `${added} Sign in with this e-mail address to see the schedule and your shifts.`, 'schedule',
+        'You have been added to the SMPW Scheduler',
+        `${added} Use the SMPW app to see the schedule and your shifts:\n\n`
+        + '1. Tap "Get the SMPW app" below and install the app.\n'
+        + '2. Open the app and sign in with this e-mail address.\n'
+        + '3. Enter the code we send to this e-mail address.');
     } else if (user.status === 'approved') {
       await notify(user.id, `Your SMPW volunteer account has been approved${actor ? ` by ${actor.name}` : ''}.`, 'schedule',
         'Your SMPW account is approved');

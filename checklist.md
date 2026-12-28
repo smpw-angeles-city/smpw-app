@@ -1,6 +1,6 @@
 # SMPW checklist
 
-Last updated 2026-12-27.
+Last updated 2026-12-28.
 
 ## Open
 
@@ -58,6 +58,7 @@ Last updated 2026-12-27.
 | A52 | Version 1.8.1: A48 to A51. Consent text and privacy notice approved by the app owner. Texts now say "Special Event" instead of "New Clark City". Live 2026-12-28: site and API deployed from the PC; testers' APK: https://smpw.zealient.dev/app/smpw-scheduler-1.8.1.apk; TestFlight build 18 from GitHub Actions. Also the version for the first Google Play bundle (A3) | Live |
 | A53 | Later version: changing a person's e-mail address leaves the sign-in account of the old address behind | Open |
 | A54 | Later version: anyone can create a sign-in account by typing an address on the sign-in page, also when nobody has added them (it gives access to nothing) | Open |
+| A55 | Install page https://smpw.zealient.dev/get (`links/get.html`): sends an iPhone or iPad to the App Store and an Android phone to Google Play, with a button for each; leads nowhere else. The welcome e-mail now gives the steps to install the app and sign in, and links there; the other e-mails still open the app. Site and API only, no new phone build. Decided by Mac 2026-12-28: not deployed until the two store links are known. Next: put them in `STORES` at the top of `links/get.html`, then deploy. While a link is empty the page says "Coming soon" | Built and tested; waiting for the store links |
 
 ## Done
 

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script>
+    // The two store links, used by the whole page. Leave one empty ('') until the app is in that store.
+    var STORES = {
+      ios: '',     // App Store, https://apps.apple.com/...
+      android: '', // Google Play, https://play.google.com/store/apps/details?id=dev.zealient.smpw
+    };
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get the SMPW app</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/jpeg" href="/assets/logo.jpeg">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #13233b;
+      background: radial-gradient(circle at 30% 20%, #1e88e5, #0b4fa3 55%, #082f6b); }
+    main { background: #fff; border-radius: 16px; padding: 28px 24px; max-width: 380px; width: 100%; box-sizing: border-box; text-align: center; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+    img { width: 120px; height: 120px; border-radius: 50%; }
+    h1 { font-size: 1.3rem; margin: 12px 0 6px; }
+    p { margin: 0 0 18px; color: #5b6b82; }
+    .btn { display: block; margin-top: 12px; padding: 14px; border-radius: 10px; background: #1565c0; color: #fff; font-weight: 600; text-decoration: none; }
+    .btn:not([href]) { background: #e6ebf2; color: #5b6b82; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/assets/logo.jpeg" alt="SMPW Angeles City">
+    <h1>Get the SMPW app</h1>
+    <p id="phone">If the store does not open by itself, tap the button for your phone.</p>
+    <p id="computer" hidden>Open this link on your phone to install the app.</p>
+    <p id="soon" hidden>Coming soon. Ask your Location Keyman or coordinator for the install link.</p>
+    <a class="btn" id="ios" role="link" aria-disabled="true">Get it on iPhone</a>
+    <a class="btn" id="android" role="link" aria-disabled="true">Get it on Android</a>
+  </main>
+  <script>
+    var show = function (id, on) { document.getElementById(id).hidden = !on; };
+    ['ios', 'android'].forEach(function (store) {
+      if (!STORES[store]) return; // no link yet: the button stays grey and does nothing
+      var button = document.getElementById(store);
+      button.href = STORES[store];
+      button.removeAttribute('aria-disabled');
+    });
+    // Newer iPads say they are a Mac; only the touch screen gives them away (same check as open.html).
+    var device = /Android/i.test(navigator.userAgent) ? 'android'
+      : /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform)) ? 'ios' : '';
+    var link = STORES[device];
+    show('phone', device && link);
+    show('computer', !device);
+    show('soon', device ? !link : !STORES.ios || !STORES.android);
+    // replace(): the Back button must not come back here and be sent to the store again.
+    if (link) location.replace(link);
+  </script>
+</body>
+</html>
