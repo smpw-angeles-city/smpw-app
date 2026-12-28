@@ -54,7 +54,7 @@ export function settingsView(root) {
           Volunteers may book open shifts themselves (otherwise only Location Keymen and coordinators schedule)</label>
         <p class="hint">The rules below apply only when volunteers book for themselves, except the self-cancel cut-off.</p>
         <label class="inline"><input type="checkbox" name="allowAnyLocation" ${s.allowAnyLocation ? 'checked' : ''}>
-          Volunteers may book any location (otherwise only their congregation's location and New Clark City)</label>
+          Volunteers may book any location (otherwise only their congregation's location and Special Event)</label>
         <div class="grid-3">
           <label>Max shifts per volunteer per week (0 = no limit)<input type="number" name="maxShiftsPerWeek" min="0" max="21" value="${s.maxShiftsPerWeek}"></label>
           <label>Booking window (days ahead)<input type="number" name="bookingWindowDays" min="1" max="365" value="${s.bookingWindowDays}"></label>

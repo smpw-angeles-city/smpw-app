@@ -123,7 +123,7 @@ function basicsFields(u, mode) {
       <div class="grid-2">
         <label>Congregation *${congregationSelect(u.congregation)}</label>
       </div>
-      <p class="hint">The congregation determines the SMPW locations: every location it is assigned to. New Clark City is open to all congregations in TL3, TL4 &amp; TL5.</p>
+      <p class="hint">The congregation determines the SMPW locations: every location it is assigned to. Special Event is open to all congregations in TL3, TL4 &amp; TL5.</p>
     </fieldset>`;
 }
 
